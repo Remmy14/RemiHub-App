@@ -52,7 +52,7 @@ import com.alex.remihub.common.RetrofitClient
 import kotlinx.coroutines.launch
 
 enum class RaceDayTab {
-    Race, Setup, DraftSetup, Draft
+    Race, Setup, DraftSetup, Draft, History
 }
 
 @Composable
@@ -88,39 +88,50 @@ fun RaceDayApp() {
                     selected = currentTab == RaceDayTab.Race,
                     onClick = { currentTab = RaceDayTab.Race },
                     icon = { Icon(Icons.Default.DirectionsCar, contentDescription = "Race") },
-                    label = { Text("Race") }
+                    label = { BottomNavLabel("Race") }
                 )
                 NavigationBarItem(
                     selected = currentTab == RaceDayTab.Setup,
                     onClick = { currentTab = RaceDayTab.Setup },
                     icon = { Icon(Icons.Default.Settings, contentDescription = "Setup") },
-                    label = { Text("Setup") }
+                    label = { BottomNavLabel("Setup") }
                 )
                 NavigationBarItem(
                     selected = currentTab == RaceDayTab.DraftSetup,
                     onClick = { currentTab = RaceDayTab.DraftSetup },
                     icon = { Icon(Icons.Default.Settings, contentDescription = "Draft Setup") },
-                    label = { Text("Draft Setup") }
+                    label = { BottomNavLabel("Draft\nSetup") }
                 )
                 NavigationBarItem(
                     selected = currentTab == RaceDayTab.Draft,
                     onClick = { currentTab = RaceDayTab.Draft },
                     icon = { Icon(Icons.Default.Settings, contentDescription = "Draft") },
-                    label = { Text("Draft") }
+                    label = { BottomNavLabel("Draft") }
+                )
+                NavigationBarItem(
+                    selected = currentTab == RaceDayTab.History,
+                    onClick = { currentTab = RaceDayTab.History },
+                    icon = { Icon(Icons.Default.DirectionsCar, contentDescription = "History") },
+                    label = { BottomNavLabel("History") }
                 )
             }
         }
     ) { padding ->
-        Column(modifier = Modifier
-            .padding(padding)
-            .padding(16.dp)) {
-            var refreshInterval by remember { mutableStateOf(30) } // Default: 30s
+        var refreshInterval by remember { mutableStateOf(30) } // Default: 30s
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp)
+        ) {
             when (currentTab) {
                 RaceDayTab.Setup -> SetupScreen(
                     selectedInterval = refreshInterval,
                     onIntervalChange = { refreshInterval = it },
                     poolData = poolData,
                 )
+
                 RaceDayTab.Race -> RaceScreen(
                     refreshInterval = refreshInterval,
                     leaderboard = leaderboard,
@@ -136,11 +147,27 @@ fun RaceDayApp() {
                         errorMessage = msg
                     }
                 )
+
                 RaceDayTab.DraftSetup -> DraftSetupScreen()
                 RaceDayTab.Draft -> DraftScreen()
+                RaceDayTab.History -> HistoryScreen()
             }
         }
     }
+}
+
+@Composable
+fun BottomNavLabel(text: String) {
+    Text(
+        text = text,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        minLines = 2,
+        style = MaterialTheme.typography.labelSmall,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+    )
 }
 
 @Composable
@@ -523,7 +550,6 @@ fun HoldToResetButton(
         )
     }
 }
-
 
 
 fun formatTimestamp(timestamp: String): String {
@@ -1609,5 +1635,332 @@ fun AnimatedOnDeckList(onDeck: List<String>, pickNum: Int) {
 }
 
 
+@Composable
+fun HistoryScreen() {
+    var archives by remember { mutableStateOf<List<RaceArchiveSummary>>(emptyList()) }
+    var selectedYear by remember { mutableStateOf<Int?>(null) }
+    var selectedArchive by remember { mutableStateOf<RaceArchiveSummary?>(null) }
+    var entries by remember { mutableStateOf<List<RaceArchiveEntry>>(emptyList()) }
+
+    var yearDropdownExpanded by remember { mutableStateOf(false) }
+    var poolDropdownExpanded by remember { mutableStateOf(false) }
+
+    var isLoadingArchives by remember { mutableStateOf(false) }
+    var isLoadingEntries by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val years = archives
+        .map { it.year }
+        .distinct()
+        .sortedDescending()
+
+    val poolsForSelectedYear = selectedYear?.let { year ->
+        archives
+            .filter { it.year == year }
+            .sortedBy { it.pool_name }
+    } ?: emptyList()
+
+    LaunchedEffect(Unit) {
+        isLoadingArchives = true
+        errorMessage = null
+
+        try {
+            Log.d("RaceHistory", "Calling getArchives")
+            val response = RetrofitClient.raceArchiveService.getArchives()
+
+            if (response.success) {
+                archives = response.archives
+                Log.d("RaceHistory", "Loaded ${response.archives.size} archives")
+            } else {
+                errorMessage = "Failed to load race history."
+            }
+        } catch (e: Exception) {
+            Log.e("RaceHistory", "Error loading race archives", e)
+            errorMessage = "Error loading race history: ${e.localizedMessage}"
+        } finally {
+            isLoadingArchives = false
+        }
+    }
+
+    LaunchedEffect(selectedArchive?.id) {
+        val archive = selectedArchive ?: return@LaunchedEffect
+
+        isLoadingEntries = true
+        errorMessage = null
+        entries = emptyList()
+
+        try {
+            Log.d("RaceHistory", "Calling getArchiveEntries for archive ${archive.id}")
+            val response = RetrofitClient.raceArchiveService.getArchiveEntries(archive.id)
+
+            if (response.success) {
+                entries = response.entries ?: emptyList()
+                Log.d("RaceHistory", "Loaded ${entries.size} archive entries")
+            } else {
+                errorMessage = response.message ?: "Failed to load archive entries."
+            }
+        } catch (e: Exception) {
+            Log.e("RaceHistory", "Error loading archive entries", e)
+            errorMessage = "Error loading archive entries: ${e.localizedMessage}"
+        } finally {
+            isLoadingEntries = false
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 16.dp)
+    ) {
+        Text("Previous Races", style = MaterialTheme.typography.headlineMedium)
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (isLoadingArchives) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        errorMessage?.let {
+            Text(
+                text = it,
+                color = Color.Red,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+        }
+
+        Text("Year", style = MaterialTheme.typography.titleSmall)
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Box(modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { yearDropdownExpanded = true },
+                enabled = years.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(selectedYear?.toString() ?: "Select Year")
+            }
+
+            DropdownMenu(
+                expanded = yearDropdownExpanded,
+                onDismissRequest = { yearDropdownExpanded = false }
+            ) {
+                years.forEach { year ->
+                    DropdownMenuItem(
+                        text = { Text(year.toString()) },
+                        onClick = {
+                            selectedYear = year
+                            selectedArchive = null
+                            entries = emptyList()
+                            yearDropdownExpanded = false
+                        }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text("Pool", style = MaterialTheme.typography.titleSmall)
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Box(modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { poolDropdownExpanded = true },
+                enabled = selectedYear != null && poolsForSelectedYear.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(selectedArchive?.pool_name ?: "Select Pool")
+            }
+
+            DropdownMenu(
+                expanded = poolDropdownExpanded,
+                onDismissRequest = { poolDropdownExpanded = false }
+            ) {
+                poolsForSelectedYear.forEach { archive ->
+                    DropdownMenuItem(
+                        text = { Text(archive.pool_name) },
+                        onClick = {
+                            selectedArchive = archive
+                            poolDropdownExpanded = false
+                        }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        when {
+            selectedYear == null -> {
+                Text(
+                    text = "Select a year to see available pools.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.Gray
+                )
+            }
+
+            poolsForSelectedYear.isEmpty() -> {
+                Text(
+                    text = "No archived pools found for $selectedYear.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.Gray
+                )
+            }
+
+            selectedArchive == null -> {
+                Text(
+                    text = "Select a pool to view archived results.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.Gray
+                )
+            }
+
+            else -> {
+                val archive = selectedArchive!!
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "${archive.year} ${archive.race_name} - ${archive.pool_name}",
+                    style = MaterialTheme.typography.titleLarge
+                )
+
+                archive.notes?.let {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.Gray
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                if (isLoadingEntries) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
+                if (entries.isEmpty() && !isLoadingEntries) {
+                    Text(
+                        text = "No results found for this archive.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.Gray
+                    )
+                } else {
+                    HistoryResultsList(entries)
+                }
+            }
+        }
+    }
+}
 
 
+@Composable
+fun HistoryResultsList(entries: List<RaceArchiveEntry>) {
+    val participantResults = entries
+        .groupBy { it.participant_name }
+        .map { (participantName, participantEntries) ->
+            val finishedPositions = participantEntries.mapNotNull { it.finishing_position }
+            val averageFinish = if (finishedPositions.isNotEmpty()) {
+                finishedPositions.average()
+            } else {
+                null
+            }
+
+            Triple(
+                participantName,
+                averageFinish,
+                participantEntries.sortedWith(
+                    compareBy<RaceArchiveEntry> { it.finishing_position ?: Int.MAX_VALUE }
+                        .thenBy { it.pick_number ?: Int.MAX_VALUE }
+                )
+            )
+        }
+        .sortedWith(
+            compareBy<Triple<String, Double?, List<RaceArchiveEntry>>> { it.second ?: Double.MAX_VALUE }
+                .thenBy { it.first }
+        )
+
+    participantResults.forEachIndexed { index, result ->
+        val participantName = result.first
+        val averageFinish = result.second
+        val drivers = result.third
+        val ownsRaceWinner = drivers.any { it.finishing_position == 1 }
+
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            elevation = CardDefaults.cardElevation(4.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (ownsRaceWinner) Color(0xFFFFF9C4) else MaterialTheme.colorScheme.surface
+            )
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "${index + 1} - $participantName",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    if (ownsRaceWinner) {
+                        Text(
+                            text = "🏆",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        tonalElevation = 2.dp
+                    ) {
+                        Text(
+                            text = averageFinish?.let { "Avg %.2f".format(it) } ?: "Avg --",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                drivers.forEach { driver ->
+                    val finishText = driver.finishing_position?.toString() ?: "--"
+                    val startText = driver.starting_position?.toString() ?: "--"
+                    val pickText = driver.pick_number?.let { "Pick $it" } ?: "Pick --"
+                    val statusText = driver.final_status?.takeIf { it.isNotBlank() } ?: "Unknown"
+
+                    Text(
+                        text = "$finishText - #${driver.car_number} ${driver.driver_name}",
+                        style = if (driver.finishing_position == 1) {
+                            MaterialTheme.typography.bodyMedium
+                        } else {
+                            MaterialTheme.typography.bodySmall
+                        },
+                        color = if (driver.finishing_position == 1) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+
+                    Text(
+                        text = "Start $startText • $pickText • $statusText",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.Gray,
+                        modifier = Modifier.padding(start = 20.dp, bottom = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}

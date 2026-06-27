@@ -19,7 +19,7 @@ data class DraftStatus(
 )
 
 interface DraftService {
-    @POST("/submitDraftOrder")
+    @POST("/race/submitDraftOrder")
     suspend fun submitDraftOrder(
         @Query("pool_id") poolId: Int,
         @Body order: List<DraftSlot>

@@ -1,10 +1,25 @@
 package com.alex.remihub
 
 import android.util.Log
+import com.alex.remihub.notifications.NotificationRepository
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class RemiHubFirebaseMessagingService : FirebaseMessagingService() {
+
+    override fun onNewToken(token: String) {
+        super.onNewToken(token)
+
+        Log.i("FCM", "Received new FCM token")
+
+        CoroutineScope(Dispatchers.IO).launch {
+            NotificationRepository.registerToken(applicationContext, token)
+        }
+    }
+
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
 

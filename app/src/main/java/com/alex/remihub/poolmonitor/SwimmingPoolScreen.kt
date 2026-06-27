@@ -449,7 +449,7 @@ fun PoolTemperatureChart(
 
             fun drawYAxisLabels(min: Double, max: Double, isRight: Boolean) {
                 val values = listOf(min, (min + max) / 2, max)
-                val x = if (isRight) width + 6.dp.toPx() else -6.dp.toPx()
+                val x = if (isRight) width - 12.dp.toPx() else 12.dp.toPx()
                 val align = if (isRight) Paint.Align.LEFT else Paint.Align.RIGHT
                 val paint = Paint().apply {
                     color = android.graphics.Color.DKGRAY

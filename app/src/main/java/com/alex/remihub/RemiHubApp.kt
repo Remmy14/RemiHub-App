@@ -31,57 +31,131 @@ import com.alex.remihub.poolmonitor.SwimmingPoolScreen
 import com.alex.remihub.race.RaceDayApp
 import com.alex.remihub.plex.PlexDownloaderScreen
 import com.alex.remihub.fieldwatch.FieldWatchScreen
+import com.alex.remihub.autologin.AutoLoginScreen
+import com.alex.remihub.speedtest.SpeedTestScreen
+import com.alex.remihub.autographs.AddAutographScreen
+import com.alex.remihub.weather.WeatherScreen
+import com.alex.remihub.finance.FinanceScreen
+
+// App Update
+import androidx.compose.runtime.rememberCoroutineScope
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import com.alex.remihub.appupdate.AppReleaseInfo
+
+// Settings
+import com.alex.remihub.settings.ModuleConfig
+import com.alex.remihub.settings.SettingsRepository
+import com.alex.remihub.settings.SettingsScreen
+import com.alex.remihub.settings.TileOrderScreen
+import com.alex.remihub.settings.AboutScreen
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+
+import android.content.pm.PackageInfo
+import android.os.Build
+
+fun defaultRemiHubModules() = listOf(
+    ModuleConfig(Screen.RaceDay.route, "RaceDay", R.drawable.race_day_icon, 0),
+    ModuleConfig(Screen.Pool.route, "Pool Monitor", R.drawable.pool_monitor, 1),
+    ModuleConfig(Screen.Weather.route, "Weather", R.drawable.weather_icon, 2),
+    ModuleConfig(Screen.Plex.route, "Plex Downloader", R.drawable.plex, 3),
+    ModuleConfig(Screen.FieldWatch.route, "Field Watcher", R.drawable.field_watch_icon, 4),
+    ModuleConfig(Screen.SpeedTest.route, "Speed Test", R.drawable.speed_test_icon, 5),
+    ModuleConfig(Screen.Autographs.route, "Autographs", R.drawable.autographs_icon, 6),
+    ModuleConfig(Screen.AutoLogin.route, "TV Auto Login", R.drawable.auto_login_icon, 7),
+    ModuleConfig(Screen.Settings.route, "Settings", R.drawable.settings_icon, 8),
+    ModuleConfig(Screen.Finance.route, "Finance", R.drawable.finance_icon, 9)
+)
 
 @Composable
-fun RemiHubApp() {
+fun RemiHubApp(
+    availableUpdate: AppReleaseInfo? = null
+) {
     val navController: NavHostController = rememberNavController()
 
     NavHost(navController = navController, startDestination = Screen.Main.route) {
-        composable(Screen.Main.route) { MainScreen(navController) }
+        composable(Screen.Main.route) {
+            MainScreen(
+                navController = navController
+            )
+        }
         composable(Screen.RaceDay.route) { RaceDayApp() }
         composable(Screen.Pool.route) { SwimmingPoolScreen() }
         composable(Screen.Plex.route) { PlexDownloaderScreen() }
         composable(Screen.FieldWatch.route) { FieldWatchScreen() }
+        composable(Screen.AutoLogin.route) { AutoLoginScreen() }
+        composable(Screen.SpeedTest.route) { SpeedTestScreen() }
+        composable(Screen.Autographs.route) { AddAutographScreen() }
+        composable(Screen.Weather.route) { WeatherScreen() }
+        composable(Screen.Finance.route) { FinanceScreen() }
+        composable(Screen.Settings.route) {
+            SettingsScreen(
+                onTileOrderClick = {
+                    navController.navigate(Screen.TileOrderSettings.route)
+                },
+                onAboutClick = {
+                    navController.navigate(Screen.AboutSettings.route)
+                }
+            )
+        }
+
+        composable(Screen.TileOrderSettings.route) {
+            TileOrderScreen(defaultModules = defaultRemiHubModules())
+        }
+        composable(Screen.AboutSettings.route) {
+            AboutScreen(initialAvailableUpdate = availableUpdate)
+        }
     }
 }
-
 @Composable
-fun MainScreen(navController: NavController) {
-    val modules = listOf(
-        ModuleTile("RaceDay", R.drawable.race_day_icon_162x162) {
-            navController.navigate(Screen.RaceDay.route)
-        },
-        ModuleTile("Pool Monitor", R.drawable.pool_monitor_icon_162x162) {
-            navController.navigate(Screen.Pool.route)
-        },
-        ModuleTile("Plex Downloader", R.drawable.plex) {
-            navController.navigate(Screen.Plex.route)
-        },
-        ModuleTile("Field Watcher", R.drawable.field_watch_icon) {
-            navController.navigate(Screen.FieldWatch.route)
+fun MainScreen(
+    navController: NavController
+) {
+    val context = LocalContext.current
+    val installedVersionLabel = getInstalledVersionLabel(context)
+    val scope = rememberCoroutineScope()
+    val defaultModules = defaultRemiHubModules()
+    val settingsRepository = remember { SettingsRepository(context) }
+    val moduleSettings by settingsRepository
+        .getModuleSettings(defaultModules)
+        .collectAsState(initial = emptyList())
+
+    val modules = defaultModules
+        .mapNotNull { module ->
+            val setting = moduleSettings.firstOrNull { it.route == module.route }
+
+            if (setting?.visible == false) {
+                null
+            } else {
+                ModuleTile(module.title, module.imageRes) {
+                    navController.navigate(module.route)
+                } to (setting?.sortOrder ?: module.defaultOrder)
+            }
         }
-    )
+        .sortedBy { it.second }
+        .map { it.first }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(MaterialTheme.colorScheme.background)
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Bump down the logo a bit
         Spacer(modifier = Modifier.height(64.dp))
 
-        // Logo Row
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(
-                painter = painterResource(id = R.drawable.remihub_icon_162x162),
+                painter = painterResource(id = R.drawable.remihub_icon),
                 contentDescription = "RemiHub Logo",
                 modifier = Modifier
                     .size(96.dp)
                     .padding(end = 16.dp)
             )
-            Text("RemiHub",
+            Text(
+                "RemiHub",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
@@ -90,9 +164,16 @@ fun MainScreen(navController: NavController) {
             )
         }
 
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = installedVersionLabel,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+        )
+
         Spacer(modifier = Modifier.height(32.dp))
 
-        // Tile Grid
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             contentPadding = PaddingValues(8.dp),
@@ -101,14 +182,12 @@ fun MainScreen(navController: NavController) {
             modifier = Modifier.fillMaxSize()
         ) {
             items(modules) { module ->
-                // Image Tile
                 Box(
                     modifier = Modifier
                         .aspectRatio(1f)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.White)
                         .clickable { module.onClick() }
-                        // .shadow(8.dp, RoundedCornerShape(16.dp))
                 ) {
                     Image(
                         painter = painterResource(id = module.imageRes),
@@ -117,7 +196,6 @@ fun MainScreen(navController: NavController) {
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // Bottom Layered Module Name
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -144,4 +222,27 @@ data class ModuleTile(
     val imageRes: Int,
     val onClick: () -> Unit
 )
+
+fun getInstalledVersionLabel(context: Context): String {
+    val packageInfo: PackageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.packageManager.getPackageInfo(
+            context.packageName,
+            android.content.pm.PackageManager.PackageInfoFlags.of(0)
+        )
+    } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(context.packageName, 0)
+    }
+
+    val versionName = packageInfo.versionName ?: "unknown"
+
+    val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        packageInfo.longVersionCode.toInt()
+    } else {
+        @Suppress("DEPRECATION")
+        packageInfo.versionCode
+    }
+
+    return "Version: $versionName ($versionCode)"
+}
 
