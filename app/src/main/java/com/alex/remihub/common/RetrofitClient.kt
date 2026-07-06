@@ -22,6 +22,7 @@ import com.alex.remihub.autographs.AutographService
 import com.alex.remihub.weather.WeatherService
 import com.alex.remihub.race.RaceArchiveService
 import com.alex.remihub.finance.FinanceService
+import com.alex.remihub.rhstorage.RhStorageService
 
 
 object RetrofitClient {
@@ -67,4 +68,5 @@ object RetrofitClient {
     val autographService: AutographService by lazy {retrofit.create(AutographService::class.java)}
     val weatherService: WeatherService by lazy {retrofit.create(WeatherService::class.java)}
     val financeService: FinanceService by lazy { retrofit.create(FinanceService::class.java) }
+    val rhStorageService: RhStorageService by lazy { retrofit.create(RhStorageService::class.java) }
 }

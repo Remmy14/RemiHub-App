@@ -36,6 +36,7 @@ import com.alex.remihub.speedtest.SpeedTestScreen
 import com.alex.remihub.autographs.AddAutographScreen
 import com.alex.remihub.weather.WeatherScreen
 import com.alex.remihub.finance.FinanceScreen
+import com.alex.remihub.rhstorage.RhStorageStatusScreen
 
 // App Update
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,7 +67,8 @@ fun defaultRemiHubModules() = listOf(
     ModuleConfig(Screen.Autographs.route, "Autographs", R.drawable.autographs_icon, 6),
     ModuleConfig(Screen.AutoLogin.route, "TV Auto Login", R.drawable.auto_login_icon, 7),
     ModuleConfig(Screen.Settings.route, "Settings", R.drawable.settings_icon, 8),
-    ModuleConfig(Screen.Finance.route, "Finance", R.drawable.finance_icon, 9)
+    ModuleConfig(Screen.Finance.route, "Finance", R.drawable.finance_icon, 9),
+    ModuleConfig(Screen.RhStorage.route, "RH-Storage", R.drawable.rh_storage_icon, 10)
 )
 
 @Composable
@@ -90,6 +92,7 @@ fun RemiHubApp(
         composable(Screen.Autographs.route) { AddAutographScreen() }
         composable(Screen.Weather.route) { WeatherScreen() }
         composable(Screen.Finance.route) { FinanceScreen() }
+        composable(Screen.RhStorage.route) { RhStorageStatusScreen() }
         composable(Screen.Settings.route) {
             SettingsScreen(
                 onTileOrderClick = {

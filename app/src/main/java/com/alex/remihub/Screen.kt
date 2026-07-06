@@ -13,6 +13,7 @@ sealed class Screen(val route: String) {
     object SpeedTest : Screen("speedtest")
     object Autographs : Screen("autographs")
     object Weather : Screen("weather")
+    object RhStorage : Screen("rh_storage")
 
     // Settings sub screens
     object Settings : Screen("settings")
