@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "544033187893",
+    "project_id": "remihub-33a90",
+    "storage_bucket": "remihub-33a90.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:544033187893:android:a5f515ca472a768e58a97c",
+        "android_client_info": {
+          "package_name": "com.alex.remihub"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCyJFMWfczUDHwF7eIEZVG_-_JMA7j1hDc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

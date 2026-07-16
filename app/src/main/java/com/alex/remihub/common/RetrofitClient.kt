@@ -23,7 +23,8 @@ import com.alex.remihub.weather.WeatherService
 import com.alex.remihub.race.RaceArchiveService
 import com.alex.remihub.finance.FinanceService
 import com.alex.remihub.rhstorage.RhStorageService
-
+import com.alex.remihub.kidsinvesting.KidsInvestingService
+import com.alex.remihub.spotify.RemiHubSpotifyService
 
 object RetrofitClient {
     val BASE_URL = BuildConfig.BASE_URL
@@ -69,4 +70,7 @@ object RetrofitClient {
     val weatherService: WeatherService by lazy {retrofit.create(WeatherService::class.java)}
     val financeService: FinanceService by lazy { retrofit.create(FinanceService::class.java) }
     val rhStorageService: RhStorageService by lazy { retrofit.create(RhStorageService::class.java) }
+    val kidsInvestingService: KidsInvestingService by lazy {retrofit.create(KidsInvestingService::class.java)}
+    val spotifyService: RemiHubSpotifyService by lazy { retrofit.create(RemiHubSpotifyService::class.java) }
+
 }

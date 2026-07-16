@@ -26,7 +26,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Package imports
+// Submodule imports
 import com.alex.remihub.poolmonitor.SwimmingPoolScreen
 import com.alex.remihub.race.RaceDayApp
 import com.alex.remihub.plex.PlexDownloaderScreen
@@ -37,6 +37,7 @@ import com.alex.remihub.autographs.AddAutographScreen
 import com.alex.remihub.weather.WeatherScreen
 import com.alex.remihub.finance.FinanceScreen
 import com.alex.remihub.rhstorage.RhStorageStatusScreen
+import com.alex.remihub.spotify.SpotifyReviewScreen
 
 // App Update
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,6 +57,7 @@ import androidx.compose.runtime.getValue
 
 import android.content.pm.PackageInfo
 import android.os.Build
+import com.alex.remihub.kidsinvesting.KidsInvestingScreen
 
 fun defaultRemiHubModules() = listOf(
     ModuleConfig(Screen.RaceDay.route, "RaceDay", R.drawable.race_day_icon, 0),
@@ -68,7 +70,9 @@ fun defaultRemiHubModules() = listOf(
     ModuleConfig(Screen.AutoLogin.route, "TV Auto Login", R.drawable.auto_login_icon, 7),
     ModuleConfig(Screen.Settings.route, "Settings", R.drawable.settings_icon, 8),
     ModuleConfig(Screen.Finance.route, "Finance", R.drawable.finance_icon, 9),
-    ModuleConfig(Screen.RhStorage.route, "RH-Storage", R.drawable.rh_storage_icon, 10)
+    ModuleConfig(Screen.RhStorage.route, "RH-Storage", R.drawable.rh_storage_icon, 10),
+    ModuleConfig(Screen.KidsInvesting.route, "Kids Investing", R.drawable.finance_icon, 11),
+    ModuleConfig(Screen.Spotify.route, "Spotify", R.drawable.spotify_icon, 12)
 )
 
 @Composable
@@ -93,6 +97,8 @@ fun RemiHubApp(
         composable(Screen.Weather.route) { WeatherScreen() }
         composable(Screen.Finance.route) { FinanceScreen() }
         composable(Screen.RhStorage.route) { RhStorageStatusScreen() }
+        composable(Screen.KidsInvesting.route) { KidsInvestingScreen() }
+        composable(Screen.Spotify.route) { SpotifyReviewScreen() }
         composable(Screen.Settings.route) {
             SettingsScreen(
                 onTileOrderClick = {

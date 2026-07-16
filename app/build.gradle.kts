@@ -41,8 +41,12 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
         buildConfigField("String", "BASE_URL", "\"https://remillard.duckdns.org/\"")
         buildConfigField("String", "REMIHUB_API_KEY", "\"8515fa6eadb2d2a532b142fdaf83f27fa36ae423965f535e392782fee0208725\"")
+
+        // manifestPlaceholders["redirectSchemeName"] = "https"
+        // manifestPlaceholders["redirectHostName"] = "com.alex.remihub"
     }
 
     buildTypes {
@@ -136,4 +140,5 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("com.google.code.gson:gson:2.10.1")
 }

@@ -11,6 +11,9 @@ import com.alex.remihub.common.RetrofitClient
 import java.time.ZonedDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 
 // Chart Imports
 import androidx.compose.foundation.Canvas
@@ -44,6 +47,7 @@ import kotlinx.coroutines.launch
 fun SwimmingPoolScreen() {
     var latestReading by remember { mutableStateOf<PoolReading?>(null) }
     var readings by remember { mutableStateOf<List<PoolReading>>(emptyList()) }
+    var dashboardSummary by remember { mutableStateOf<PoolDashboardSummary?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isRefreshing by remember { mutableStateOf(false) }
     var lastUpdated by remember { mutableStateOf("") }
@@ -61,12 +65,14 @@ fun SwimmingPoolScreen() {
             isRefreshing = true
             coroutineScope.launch {
                 refreshPoolData(
-                    onSuccess = { latest, data ->
+                    onSuccess = { latest, data, summary ->
                         latestReading = latest
                         readings = data.map { it.copy() }
+                        dashboardSummary = summary
+                        errorMessage = null
                         isRefreshing = false
                         chartKey++  // bump to force redraw
-                        lastUpdated = "Last updated: ${ZonedDateTime.now().toLocalTime()}"
+                        lastUpdated = formattedLastUpdated()
                     },
                     onError = { msg ->
                         errorMessage = msg
@@ -101,12 +107,14 @@ fun SwimmingPoolScreen() {
     LaunchedEffect(Unit) {
         isRefreshing = true
         refreshPoolData(
-            onSuccess = { latest, data ->
+            onSuccess = { latest, data, summary ->
                 latestReading = latest
                 readings = data
+                dashboardSummary = summary
+                errorMessage = null
                 isRefreshing = false
                 chartKey++  // bump to force redraw
-                lastUpdated = "Last updated: ${ZonedDateTime.now().toLocalTime()}"
+                lastUpdated = formattedLastUpdated()
             },
             onError = { msg ->
                 errorMessage = msg
@@ -145,6 +153,14 @@ fun SwimmingPoolScreen() {
                 Text("RemiHub Pool Monitor", style = MaterialTheme.typography.headlineLarge)
                 Spacer(modifier = Modifier.height(22.dp))
                 Text(lastUpdated, style = MaterialTheme.typography.labelSmall)
+                errorMessage?.let { message ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 Spacer(modifier = Modifier.height(24.dp))
 
                 // Granular metrics at top of screen
@@ -157,6 +173,11 @@ fun SwimmingPoolScreen() {
                         setMax ?: Double.NaN,
                         airMin = airMin,
                         airMax = airMax
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    PoolSummaryCardRow(
+                        summary = dashboardSummary,
+                        selectedRange = selectedRange
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                 }
@@ -189,9 +210,13 @@ fun SwimmingPoolScreen() {
                     coroutineScope.launch {
                         Log.d("RemiHub", "Button clicked")
                         refreshPoolData(
-                            onSuccess = { latest, data ->
+                            onSuccess = { latest, data, summary ->
                                 latestReading = latest
                                 readings = data.map { it.copy() }
+                                dashboardSummary = summary
+                                errorMessage = null
+                                chartKey++
+                                lastUpdated = formattedLastUpdated()
                             },
                             onError = { msg ->
                                 errorMessage = msg
@@ -212,10 +237,35 @@ fun SwimmingPoolScreen() {
 }
 
 suspend fun refreshPoolData(
-    onSuccess: (PoolReading, List<PoolReading>) -> Unit,
+    onSuccess: (PoolReading, List<PoolReading>, PoolDashboardSummary?) -> Unit,
     onError: (String) -> Unit
 ) {
     Log.d("RemiHub", "Starting refreshPoolData")
+    try {
+        val dashboardResponse = RetrofitClient.poolMonitorService.getDashboard()
+        val dashboard = dashboardResponse.data
+
+        if (dashboardResponse.success && dashboard != null) {
+            Log.d("RemiHub", "Dashboard refresh success: updating state")
+            onSuccess(dashboard.latest, dashboard.readings, dashboard.summary)
+            return
+        }
+
+        Log.w("RemiHub", "Dashboard request failed; falling back to legacy pool endpoints")
+        refreshPoolDataLegacy(onSuccess, onError)
+    } catch (e: Exception) {
+        Log.e(
+            "RemiHub",
+            "Dashboard request failed: ${e.localizedMessage}; falling back to legacy pool endpoints"
+        )
+        refreshPoolDataLegacy(onSuccess, onError)
+    }
+}
+
+private suspend fun refreshPoolDataLegacy(
+    onSuccess: (PoolReading, List<PoolReading>, PoolDashboardSummary?) -> Unit,
+    onError: (String) -> Unit
+) {
     try {
         val latestResponse = RetrofitClient.poolMonitorService.getLatestTemp()
         val latest = latestResponse.data
@@ -230,10 +280,10 @@ suspend fun refreshPoolData(
 
         val result = RetrofitClient.poolMonitorService.getReadings(startStr, endStr)
         if (latestResponse.success && result.success) {
-            Log.d("RemiHub", "Refresh success: updating state")
-            onSuccess(latest, result.data)
+            Log.d("RemiHub", "Legacy refresh success: updating state")
+            onSuccess(latest, result.data, null)
         } else {
-            Log.w("RemiHub", "One or more requests failed")
+            Log.w("RemiHub", "One or more legacy requests failed")
             onError("One or more requests failed")
         }
     } catch (e: Exception) {
@@ -256,7 +306,11 @@ fun TimeRangeSelector(selectedRange: Int, onRangeSelected: (Int) -> Unit) {
             Button(
                 onClick = { onRangeSelected(option) },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isSelected) MaterialTheme.colorScheme.primary else Color.LightGray
+                    containerColor = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        Color.LightGray
+                    }
                 ),
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.weight(1f)
@@ -313,35 +367,243 @@ fun PoolMetricsCardRow(
 @Composable
 fun PoolMetricCardStyled(
     icon: String,
-    temp: Double ?,
+    temp: Double?,
     label: String,
     high: Double,
     low: Double,
     modifier: Modifier = Modifier
 ) {
+    val tempDisplay = temp?.takeIf { !it.isNaN() }?.let {
+        "%.1f°".format(it)
+    } ?: "--°"
+
+    val highDisplay = high.takeIf { !it.isNaN() }?.let {
+        "%.1f°".format(it)
+    } ?: "--°"
+
+    val lowDisplay = low.takeIf { !it.isNaN() }?.let {
+        "%.1f°".format(it)
+    } ?: "--°"
+
+    val valueFontSize = when {
+        tempDisplay.length >= 6 -> 28.sp   // 105.4°
+        tempDisplay.length >= 5 -> 34.sp   // 87.8°
+        else -> 38.sp
+    }
+
     Card(
         shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(6.dp),
-        modifier = modifier
+        modifier = modifier.height(176.dp)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(icon, style = MaterialTheme.typography.headlineSmall)
-            Spacer(modifier = Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = icon,
+                    fontSize = 28.sp,
+                    lineHeight = 28.sp,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center
+                )
+            }
 
-            // Handle a Null temperature value (if the heater is off, set temp is set to Null)
-            val tempDisplay = temp?.takeIf { !it.isNaN() }?.let { "%.1f°".format(it) } ?: "--°"
-            Text(tempDisplay, style = MaterialTheme.typography.headlineMedium)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = tempDisplay,
+                    fontSize = valueFontSize,
+                    lineHeight = valueFontSize,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center
+                )
+            }
 
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
-            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 15.sp,
+                    lineHeight = 18.sp,
+                    color = Color.Gray,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center
+                )
+            }
 
-            val highDisplay = high.takeIf { !it.isNaN() }?.let { "%.1f°".format(it) } ?: "--°"
-            val lowDisplay = low.takeIf { !it.isNaN() }?.let { "%.1f°".format(it) } ?: "--°"
-            Text("High: $highDisplay", style = MaterialTheme.typography.labelSmall)
-            Text("Low: $lowDisplay", style = MaterialTheme.typography.labelSmall)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "High: $highDisplay",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Low: $lowDisplay",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PoolSummaryCardRow(
+    summary: PoolDashboardSummary?,
+    selectedRange: Int
+) {
+    val selectedChange = summary?.rangeChanges?.get("${selectedRange}h")
+    val trend = summary?.trend
+    val predictedPeak = summary?.predictedPeak
+    val peakTime = formatPeakTime(predictedPeak?.time)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        PoolSummaryCardStyled(
+            icon = "↕️",
+            value = formatSignedDegrees(selectedChange),
+            label = "${selectedRange}h Δ",
+            detail = changeDetail(selectedChange),
+            modifier = Modifier.weight(1f)
+        )
+
+        PoolSummaryCardStyled(
+            icon = "📈",
+            value = formatTrendDegrees(trend?.degreesPerHour),
+            label = "per hr",
+            detail = trend?.label ?: "Unknown",
+            modifier = Modifier.weight(1f)
+        )
+
+        PoolSummaryCardStyled(
+            icon = "🎯",
+            value = formatDegrees(predictedPeak?.temp),
+            label = if (predictedPeak?.peakReached == true) "Peak" else "Est. Peak",
+            detail = peakTime,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+fun PoolSummaryCardStyled(
+    icon: String,
+    value: String,
+    label: String,
+    detail: String,
+    modifier: Modifier = Modifier
+) {
+    val valueFontSize = when {
+        value.length >= 7 -> 26.sp
+        value.length >= 6 -> 28.sp   // +0.55°
+        else -> 34.sp
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(6.dp),
+        modifier = modifier.height(150.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = icon,
+                    fontSize = 28.sp,
+                    lineHeight = 28.sp,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = value,
+                    fontSize = valueFontSize,
+                    lineHeight = valueFontSize,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 15.sp,
+                    lineHeight = 17.sp,
+                    color = Color.Gray,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -353,6 +615,10 @@ fun PoolTemperatureChart(
     touchXState: MutableState<Float?>,
     onBoundsChanged: (androidx.compose.ui.geometry.Rect) -> Unit
 ) {
+    if (readings.size < 2) {
+        Text("Not enough chart data yet", style = MaterialTheme.typography.bodyMedium)
+        return
+    }
 
     // Split temp charts
     val inletTemps = readings.map { it.inletTemp }
@@ -370,11 +636,18 @@ fun PoolTemperatureChart(
     val waterRange = (maxWater - minWater).takeIf { it != 0.0 } ?: 1.0
 
     val formatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME
-    val timestamps = readings.map { ZonedDateTime.parse(it.timestamp, formatter).toEpochSecond() }
+    val timestamps = readings.map {
+        ZonedDateTime.parse(it.timestamp, formatter).toEpochSecond()
+    }
     val startSec = timestamps.first()
     val duration = timestamps.last() - startSec
 
-    BoxWithConstraints (
+    if (duration <= 0) {
+        Text("Not enough chart data yet", style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .height(250.dp)
@@ -392,7 +665,9 @@ fun PoolTemperatureChart(
                             abs(timestamps[i] - tappedSec)
                         }
                         if (closestIdx != null) {
-                            val closestX = ((timestamps[closestIdx] - startSec).toFloat() / duration) * size.width
+                            val closestX = (
+                                    (timestamps[closestIdx] - startSec).toFloat() / duration
+                                    ) * size.width
                             if (abs(tapX - closestX) < 15f) {
                                 touchXState.value = tapX
                                 selectedReadingState.value = readings[closestIdx]
@@ -424,7 +699,11 @@ fun PoolTemperatureChart(
             fun mapWater(y: Double): Float =
                 height - ((y - minWater) / waterRange).toFloat() * height
 
-            fun mapPoints(selector: (PoolReading) -> Double?, yMapper: (Double) -> Float, color: Color): List<Pair<Offset, Color>> {
+            fun mapPoints(
+                selector: (PoolReading) -> Double?,
+                yMapper: (Double) -> Float,
+                color: Color
+            ): List<Pair<Offset, Color>> {
                 return readings.mapIndexedNotNull { i, r ->
                     val v = selector(r) ?: return@mapIndexedNotNull null
                     val x = ((timestamps[i] - startSec).toFloat() / duration) * width
@@ -511,11 +790,7 @@ fun PoolTemperatureChart(
         }
 
         selectedReadingState.value?.let { reading ->
-            val tooltipWidthPx = with(LocalDensity.current) { 150.dp.toPx() } // estimated width
             val offsetX = touchXState.value ?: 0f
-            val chartMidpointPx = boxWidthPx / 2f
-            val placeLeft = offsetX > chartMidpointPx
-
             val tooltipOffsetX = if (offsetX + tooltipWidthPx + 8f > boxWidthPx) {
                 // place to left of touch point
                 (offsetX - tooltipWidthPx - 8f).coerceAtLeast(0f)
@@ -545,4 +820,60 @@ fun PoolTemperatureChart(
     }
 }
 
+private fun formattedLastUpdated(): String {
+    val formatter = DateTimeFormatter.ofPattern("h:mm:ss a")
+    return "Last updated: ${ZonedDateTime.now().format(formatter)}"
+}
 
+private fun formatDegrees(value: Double?): String {
+    return value?.let { "%.1f°".format(it) } ?: "--°"
+}
+
+private fun formatSignedDegrees(value: Double?): String {
+    return value?.let {
+        val sign = if (it > 0) "+" else ""
+        "$sign${"%.1f".format(it)}°"
+    } ?: "--°"
+}
+
+private fun changeDetail(value: Double?): String {
+    return when {
+        value == null -> "Unknown"
+        value > 0.05 -> "Warmer"
+        value < -0.05 -> "Cooler"
+        else -> "No change"
+    }
+}
+
+private fun formatPeakTime(value: String?): String {
+    if (value.isNullOrBlank()) {
+        return "Unknown"
+    }
+
+    return try {
+        val formatter = DateTimeFormatter.ofPattern("h:mm a")
+        ZonedDateTime.parse(value).format(formatter)
+    } catch (e: Exception) {
+        value.take(16)
+    }
+}
+
+private fun formatPeakTimeShort(value: String?): String {
+    if (value.isNullOrBlank()) {
+        return "Unknown"
+    }
+
+    return try {
+        val formatter = DateTimeFormatter.ofPattern("h a")
+        ZonedDateTime.parse(value).format(formatter)
+    } catch (e: Exception) {
+        value.take(16)
+    }
+}
+
+private fun formatTrendDegrees(value: Double?): String {
+    return value?.let {
+        val sign = if (it > 0) "+" else ""
+        "$sign${"%.2f".format(it)}°"
+    } ?: "--°"
+}

@@ -6,7 +6,7 @@ import retrofit2.http.Query
 data class PoolReading(
     val timestamp: String,
     val inletTemp: Double,
-    val setTemp: Double ?,
+    val setTemp: Double?,
     val airTemp: Double
 )
 
@@ -20,6 +20,39 @@ data class ReadingsResponse(
     val data: List<PoolReading>
 )
 
+data class PoolDashboardResponse(
+    val success: Boolean,
+    val data: PoolDashboard?
+)
+
+data class PoolDashboard(
+    val latest: PoolReading,
+    val readings: List<PoolReading>,
+    val summary: PoolDashboardSummary
+)
+
+data class PoolDashboardSummary(
+    val rangeChanges: Map<String, Double?>,
+    val trend: PoolTrend,
+    val predictedPeak: PoolPredictedPeak
+)
+
+data class PoolTrend(
+    val degreesPerHour: Double?,
+    val label: String,
+    val windowHours: Int,
+    val sampleCount: Int
+)
+
+data class PoolPredictedPeak(
+    val temp: Double?,
+    val time: String?,
+    val label: String,
+    val peakReached: Boolean,
+    val confidence: String?,
+    val historicalSampleCount: Int?
+)
+
 interface PoolMonitorService {
     @GET("/pool/getLatestTemp")
     suspend fun getLatestTemp(): LatestTempResponse
@@ -29,5 +62,7 @@ interface PoolMonitorService {
         @Query("start") start: String,
         @Query("end") end: String
     ): ReadingsResponse
-}
 
+    @GET("/pool/getDashboard")
+    suspend fun getDashboard(): PoolDashboardResponse
+}
