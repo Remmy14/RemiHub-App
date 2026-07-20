@@ -5,7 +5,7 @@ plugins {
 }
 
 fun requireIntProp(name: String): Int {
-    val value = project.findProperty(name) as String?
+    val value = project.findProperty(name)?.toString()
         ?: System.getenv(name)
         ?: throw GradleException("$name is not set")
 
@@ -13,15 +13,45 @@ fun requireIntProp(name: String): Int {
         ?: throw GradleException("$name must be an integer, got '$value'")
 }
 
-// Required build numbers
+fun optionalStringProp(name: String): String? {
+    return project.findProperty(name)
+        ?.toString()
+        ?.takeIf { it.isNotBlank() }
+        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+}
+
+fun buildConfigString(value: String): String {
+    val escaped = value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+
+    return "\"$escaped\""
+}
+
+// Required version numbers. The release allocator will eventually provide these centrally.
 val releaseVersionCode = requireIntProp("RELEASE_VERSION_CODE")
 val releaseVersionMajor = requireIntProp("RELEASE_VERSION_MAJOR")
 val releaseVersionMinor = requireIntProp("RELEASE_VERSION_MINOR")
 val releaseVersionPatch = requireIntProp("RELEASE_VERSION_PATCH")
-
-
-// Calculate the release name
 val releaseVersionName = "$releaseVersionMajor.$releaseVersionMinor.$releaseVersionPatch"
+
+// Legacy API authentication is optional for compilation and local validation.
+// A local developer may provide it through ~/.gradle/gradle.properties or the environment.
+// Agent build workers must be able to compile without receiving this value.
+val remihubApiKey = optionalStringProp("REMIHUB_API_KEY").orEmpty()
+
+// Release signing is configured only when every protected input is available.
+// Without these values, assembleRelease produces an unsigned release candidate.
+val releaseKeystorePath = optionalStringProp("REMIHUB_KEYSTORE_PATH")
+val releaseKeystorePassword = optionalStringProp("REMIHUB_KEYSTORE_PASSWORD")
+val releaseKeyAlias = optionalStringProp("REMIHUB_KEY_ALIAS") ?: "remihub"
+val releaseKeyPassword = optionalStringProp("REMIHUB_KEY_PASSWORD")
+val releaseSigningConfigured =
+    !releaseKeystorePath.isNullOrBlank() &&
+        !releaseKeystorePassword.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.alex.remihub"
@@ -31,8 +61,6 @@ android {
         applicationId = "com.alex.remihub"
         minSdk = 26
         targetSdk = 34
-        //versionCode = 5
-        //versionName = "0.2.1"
 
         versionCode = releaseVersionCode
         versionName = releaseVersionName
@@ -43,20 +71,7 @@ android {
         }
 
         buildConfigField("String", "BASE_URL", "\"https://remillard.duckdns.org/\"")
-        buildConfigField("String", "REMIHUB_API_KEY", "\"8515fa6eadb2d2a532b142fdaf83f27fa36ae423965f535e392782fee0208725\"")
-
-        // manifestPlaceholders["redirectSchemeName"] = "https"
-        // manifestPlaceholders["redirectHostName"] = "com.alex.remihub"
-    }
-
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-        }
+        buildConfigField("String", "REMIHUB_API_KEY", buildConfigString(remihubApiKey))
     }
 
     compileOptions {
@@ -84,18 +99,27 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            storeFile = file("/home/alex/.android/remihub-release.keystore")
-            storePassword = System.getenv("REMIHUB_KEYSTORE_PASSWORD")
-            keyAlias = "remihub"
-            keyPassword = System.getenv("REMIHUB_KEY_PASSWORD")
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(requireNotNull(releaseKeystorePath))
+                storePassword = requireNotNull(releaseKeystorePassword)
+                keyAlias = releaseKeyAlias
+                keyPassword = requireNotNull(releaseKeyPassword)
+            }
         }
     }
 
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 }
@@ -140,5 +164,4 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
-    implementation("com.google.code.gson:gson:2.10.1")
 }
