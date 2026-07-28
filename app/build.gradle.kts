@@ -20,27 +20,12 @@ fun optionalStringProp(name: String): String? {
         ?: System.getenv(name)?.takeIf { it.isNotBlank() }
 }
 
-fun buildConfigString(value: String): String {
-    val escaped = value
-        .replace("\\", "\\\\")
-        .replace("\"", "\\\"")
-        .replace("\n", "\\n")
-        .replace("\r", "\\r")
-
-    return "\"$escaped\""
-}
-
 // Required version numbers. The release allocator will eventually provide these centrally.
 val releaseVersionCode = requireIntProp("RELEASE_VERSION_CODE")
 val releaseVersionMajor = requireIntProp("RELEASE_VERSION_MAJOR")
 val releaseVersionMinor = requireIntProp("RELEASE_VERSION_MINOR")
 val releaseVersionPatch = requireIntProp("RELEASE_VERSION_PATCH")
 val releaseVersionName = "$releaseVersionMajor.$releaseVersionMinor.$releaseVersionPatch"
-
-// Legacy API authentication is optional for compilation and local validation.
-// A local developer may provide it through ~/.gradle/gradle.properties or the environment.
-// Agent build workers must be able to compile without receiving this value.
-val remihubApiKey = optionalStringProp("REMIHUB_API_KEY").orEmpty()
 
 // Release signing is configured only when every protected input is available.
 // Without these values, assembleRelease produces an unsigned release candidate.
@@ -71,7 +56,6 @@ android {
         }
 
         buildConfigField("String", "BASE_URL", "\"https://remillard.duckdns.org/\"")
-        buildConfigField("String", "REMIHUB_API_KEY", buildConfigString(remihubApiKey))
     }
 
     compileOptions {
@@ -148,7 +132,9 @@ dependencies {
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0")
 
+    implementation("com.google.firebase:firebase-auth:22.3.1")
     implementation("com.google.firebase:firebase-messaging-ktx:23.4.1")
 
     testImplementation("junit:junit:4.13.2")

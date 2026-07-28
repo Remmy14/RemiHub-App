@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import com.alex.remihub.appupdate.AppReleaseInfo
+import com.alex.remihub.auth.AuthenticatedUser
 
 // Settings
 import com.alex.remihub.settings.ModuleConfig
@@ -77,7 +78,9 @@ fun defaultRemiHubModules() = listOf(
 
 @Composable
 fun RemiHubApp(
-    availableUpdate: AppReleaseInfo? = null
+    availableUpdate: AppReleaseInfo? = null,
+    authenticatedUser: AuthenticatedUser,
+    onSignOut: () -> Unit
 ) {
     val navController: NavHostController = rememberNavController()
 
@@ -101,6 +104,8 @@ fun RemiHubApp(
         composable(Screen.Spotify.route) { SpotifyReviewScreen() }
         composable(Screen.Settings.route) {
             SettingsScreen(
+                authenticatedUser = authenticatedUser,
+                onSignOut = onSignOut,
                 onTileOrderClick = {
                     navController.navigate(Screen.TileOrderSettings.route)
                 },

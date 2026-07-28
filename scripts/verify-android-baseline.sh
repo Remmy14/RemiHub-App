@@ -34,13 +34,14 @@
     exit 1
   fi
 
-  if ! grep -Fq 'optionalStringProp("REMIHUB_API_KEY")' app/build.gradle.kts; then
-    printf '%s\n' 'The legacy API key has not been externalized.' >&2
+  if grep -RIn --exclude-dir=build --exclude='*.jar' \
+      -E 'REMIHUB_API_KEY|X-RemiHub-Key' app >/dev/null; then
+    printf '%s\n' 'Legacy static API authentication remains in Android source.' >&2
     exit 1
   fi
 
-  if grep -Eq 'buildConfigField\("String",[[:space:]]*"REMIHUB_API_KEY",[[:space:]]*"\\"[^$]' app/build.gradle.kts; then
-    printf '%s\n' 'A literal REMIHUB_API_KEY appears to remain in app/build.gradle.kts.' >&2
+  if ! grep -Fq 'implementation("com.google.firebase:firebase-auth:22.3.1")' app/build.gradle.kts; then
+    printf '%s\n' 'The approved Firebase Authentication dependency is missing.' >&2
     exit 1
   fi
 
@@ -84,6 +85,7 @@
 
   printf '\nunit_test_source_count=%s\n' "$UNIT_TEST_SOURCE_COUNT"
   if test "$UNIT_TEST_SOURCE_COUNT" -eq 0; then
-    printf '%s\n' 'NOTICE: Gradle unit-test task currently has no substantive test sources.'
+    printf '%s\n' 'Authentication cutover requires substantive unit-test sources.' >&2
+    exit 1
   fi
 )

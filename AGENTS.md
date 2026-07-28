@@ -12,6 +12,7 @@ The project currently has one Gradle module:
 - Navigation: Navigation Compose
 - HTTP: Retrofit, OkHttp, and Gson
 - Local settings: DataStore Preferences
+- Authentication: Firebase email/password with Firebase ID tokens
 - Notifications: Firebase Cloud Messaging
 - Minimum Android SDK: 26
 - Compile and target SDK: 34
@@ -75,7 +76,7 @@ Equivalent debug tasks:
   :app:assembleDebug
 ```
 
-The baseline currently has no substantive Kotlin unit-test sources, so Gradle may report `NO-SOURCE`. New testable logic must add real unit tests rather than relying on task success alone.
+The authentication cutover adds substantive Kotlin unit-test sources. Treat `NO-SOURCE` as a validation failure for this repository state.
 
 ## API rules
 
@@ -83,8 +84,10 @@ The baseline currently has no substantive Kotlin unit-test sources, so Gradle ma
 - Reuse the configured Retrofit/OkHttp boundary rather than creating ad hoc clients.
 - Preserve backward compatibility for coordinated backend-and-Android features.
 - Do not log authentication headers, Firebase tokens, passwords, signing information, or complete sensitive responses.
-- The legacy `X-RemiHub-Key` value is local configuration and must never be committed.
-- The Agent operator console must authenticate using an administrator Firebase ID token. It must not use the legacy static API key as administrator authorization.
+- All non-Race RemiHub API requests must use the signed-in user's Firebase ID token through the shared OkHttp boundary.
+- `/race` is the only intentionally public API prefix and must remain usable without a Firebase session for family Race Day clients.
+- Never restore the legacy `X-RemiHub-Key` header or embed a static API credential in the APK.
+- The Agent operator console must require an administrator Firebase ID token.
 
 ## Signing and publication boundaries
 
@@ -128,7 +131,7 @@ git diff --check
 ./scripts/verify-android-baseline.sh
 ```
 
-Report changed files, Gradle task results, warnings, generated APK metadata, and hashes. Do not claim tests ran when Gradle reported `NO-SOURCE`.
+Report changed files, Gradle task results, warnings, generated APK metadata, and hashes. `NO-SOURCE` is not acceptable after the authentication cutover.
 
 ## Agent security model
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 
 import com.alex.remihub.appupdate.AppReleaseInfo
+import com.alex.remihub.auth.AuthenticatedUser
 import com.alex.remihub.appupdate.AppUpdateRepository
 import com.alex.remihub.getInstalledVersionLabel
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,8 @@ import com.alex.remihub.Screen
 
 @Composable
 fun SettingsScreen(
+    authenticatedUser: AuthenticatedUser,
+    onSignOut: () -> Unit,
     onTileOrderClick: () -> Unit,
     onAboutClick: () -> Unit
 ) {
@@ -54,6 +57,43 @@ fun SettingsScreen(
         )
 
         Spacer(modifier = Modifier.height(24.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp)
+            ) {
+                Text(
+                    text = "Signed in",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = authenticatedUser.display_name
+                        ?.takeIf { it.isNotBlank() }
+                        ?: authenticatedUser.email,
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                if (!authenticatedUser.display_name.isNullOrBlank()) {
+                    Text(
+                        text = authenticatedUser.email,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(onClick = onSignOut) {
+                    Text("Sign Out")
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Tile Order Sub Screen Card
         Card(
