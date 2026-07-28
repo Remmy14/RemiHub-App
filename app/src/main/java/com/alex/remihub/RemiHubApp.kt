@@ -186,6 +186,12 @@ fun MainScreen(
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
         )
 
+        Text(
+            text = "Release channel: RemiHub controlled",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+        )
+
         Spacer(modifier = Modifier.height(32.dp))
 
         LazyVerticalGrid(
