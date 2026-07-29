@@ -16,6 +16,7 @@ sealed class Screen(val route: String) {
     object RhStorage : Screen("rh_storage")
     object KidsInvesting : Screen("kids_investing")
     object Spotify : Screen("spotify")
+    object Agent : Screen("agent")
 
     // Settings sub screens
     object Settings : Screen("settings")

@@ -27,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 // Submodule imports
+import com.alex.remihub.agent.AgentAccessPolicy
+import com.alex.remihub.agent.AgentScreen
 import com.alex.remihub.poolmonitor.SwimmingPoolScreen
 import com.alex.remihub.race.RaceDayApp
 import com.alex.remihub.plex.PlexDownloaderScreen
@@ -40,7 +42,6 @@ import com.alex.remihub.rhstorage.RhStorageStatusScreen
 import com.alex.remihub.spotify.SpotifyReviewScreen
 
 // App Update
-import androidx.compose.runtime.rememberCoroutineScope
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import com.alex.remihub.appupdate.AppReleaseInfo
@@ -60,21 +61,29 @@ import android.content.pm.PackageInfo
 import android.os.Build
 import com.alex.remihub.kidsinvesting.KidsInvestingScreen
 
-fun defaultRemiHubModules() = listOf(
-    ModuleConfig(Screen.RaceDay.route, "RaceDay", R.drawable.race_day_icon, 0),
-    ModuleConfig(Screen.Pool.route, "Pool Monitor", R.drawable.pool_monitor, 1),
-    ModuleConfig(Screen.Weather.route, "Weather", R.drawable.weather_icon, 2),
-    ModuleConfig(Screen.Plex.route, "Plex Downloader", R.drawable.plex, 3),
-    ModuleConfig(Screen.FieldWatch.route, "Field Watcher", R.drawable.field_watch_icon, 4),
-    ModuleConfig(Screen.SpeedTest.route, "Speed Test", R.drawable.speed_test_icon, 5),
-    ModuleConfig(Screen.Autographs.route, "Autographs", R.drawable.autographs_icon, 6),
-    ModuleConfig(Screen.AutoLogin.route, "TV Auto Login", R.drawable.auto_login_icon, 7),
-    ModuleConfig(Screen.Settings.route, "Settings", R.drawable.settings_icon, 8),
-    ModuleConfig(Screen.Finance.route, "Finance", R.drawable.finance_icon, 9),
-    ModuleConfig(Screen.RhStorage.route, "RH-Storage", R.drawable.rh_storage_icon, 10),
-    ModuleConfig(Screen.KidsInvesting.route, "Kids Investing", R.drawable.finance_icon, 11),
-    ModuleConfig(Screen.Spotify.route, "Spotify", R.drawable.spotify_icon, 12)
-)
+fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
+    val modules = mutableListOf(
+        ModuleConfig(Screen.RaceDay.route, "RaceDay", R.drawable.race_day_icon, 0),
+        ModuleConfig(Screen.Pool.route, "Pool Monitor", R.drawable.pool_monitor, 1),
+        ModuleConfig(Screen.Weather.route, "Weather", R.drawable.weather_icon, 2),
+        ModuleConfig(Screen.Plex.route, "Plex Downloader", R.drawable.plex, 3),
+        ModuleConfig(Screen.FieldWatch.route, "Field Watcher", R.drawable.field_watch_icon, 4),
+        ModuleConfig(Screen.SpeedTest.route, "Speed Test", R.drawable.speed_test_icon, 5),
+        ModuleConfig(Screen.Autographs.route, "Autographs", R.drawable.autographs_icon, 6),
+        ModuleConfig(Screen.AutoLogin.route, "TV Auto Login", R.drawable.auto_login_icon, 7),
+        ModuleConfig(Screen.Settings.route, "Settings", R.drawable.settings_icon, 8),
+        ModuleConfig(Screen.Finance.route, "Finance", R.drawable.finance_icon, 9),
+        ModuleConfig(Screen.RhStorage.route, "RH-Storage", R.drawable.rh_storage_icon, 10),
+        ModuleConfig(Screen.KidsInvesting.route, "Kids Investing", R.drawable.finance_icon, 11),
+        ModuleConfig(Screen.Spotify.route, "Spotify", R.drawable.spotify_icon, 12)
+    )
+
+    if (includeAgent) {
+        modules += ModuleConfig(Screen.Agent.route, "Agent", R.drawable.agent_icon, 13)
+    }
+
+    return modules
+}
 
 @Composable
 fun RemiHubApp(
@@ -83,11 +92,18 @@ fun RemiHubApp(
     onSignOut: () -> Unit
 ) {
     val navController: NavHostController = rememberNavController()
+    val isAdmin = remember(authenticatedUser.role) {
+        AgentAccessPolicy.isAdmin(authenticatedUser.role)
+    }
+    val defaultModules = remember(isAdmin) {
+        defaultRemiHubModules(includeAgent = isAdmin)
+    }
 
     NavHost(navController = navController, startDestination = Screen.Main.route) {
         composable(Screen.Main.route) {
             MainScreen(
-                navController = navController
+                navController = navController,
+                defaultModules = defaultModules
             )
         }
         composable(Screen.RaceDay.route) { RaceDayApp() }
@@ -102,6 +118,9 @@ fun RemiHubApp(
         composable(Screen.RhStorage.route) { RhStorageStatusScreen() }
         composable(Screen.KidsInvesting.route) { KidsInvestingScreen() }
         composable(Screen.Spotify.route) { SpotifyReviewScreen() }
+        if (isAdmin) {
+            composable(Screen.Agent.route) { AgentScreen() }
+        }
         composable(Screen.Settings.route) {
             SettingsScreen(
                 authenticatedUser = authenticatedUser,
@@ -116,7 +135,7 @@ fun RemiHubApp(
         }
 
         composable(Screen.TileOrderSettings.route) {
-            TileOrderScreen(defaultModules = defaultRemiHubModules())
+            TileOrderScreen(defaultModules = defaultModules)
         }
         composable(Screen.AboutSettings.route) {
             AboutScreen(initialAvailableUpdate = availableUpdate)
@@ -125,12 +144,11 @@ fun RemiHubApp(
 }
 @Composable
 fun MainScreen(
-    navController: NavController
+    navController: NavController,
+    defaultModules: List<ModuleConfig>
 ) {
     val context = LocalContext.current
     val installedVersionLabel = getInstalledVersionLabel(context)
-    val scope = rememberCoroutineScope()
-    val defaultModules = defaultRemiHubModules()
     val settingsRepository = remember { SettingsRepository(context) }
     val moduleSettings by settingsRepository
         .getModuleSettings(defaultModules)
