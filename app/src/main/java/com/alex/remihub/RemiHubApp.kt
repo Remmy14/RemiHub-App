@@ -74,7 +74,7 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
         ModuleConfig(Screen.Settings.route, "Settings", R.drawable.settings_icon, 8),
         ModuleConfig(Screen.Finance.route, "Finance", R.drawable.finance_icon, 9),
         ModuleConfig(Screen.RhStorage.route, "RH-Storage", R.drawable.rh_storage_icon, 10),
-        ModuleConfig(Screen.KidsInvesting.route, "Kids Investing", R.drawable.finance_icon, 11),
+        ModuleConfig(Screen.KidsInvesting.route, "Kids Investing", R.drawable.kids_finance_icon, 11),
         ModuleConfig(Screen.Spotify.route, "Spotify", R.drawable.spotify_icon, 12)
     )
 
@@ -283,4 +283,3 @@ fun getInstalledVersionLabel(context: Context): String {
 
     return "Version: $versionName ($versionCode)"
 }
-
