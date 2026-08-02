@@ -70,8 +70,13 @@ fun PlexDownloaderScreen() {
         OutlinedTextField(
             value = url,
             onValueChange = { url = it },
-            label = { Text("Download URL") },
-            modifier = Modifier.fillMaxWidth()
+            label = { Text("Download links") },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Paste one link per line") },
+            supportingText = { Text("Enter one or more links. Use a new line for each link.") },
+            singleLine = false,
+            minLines = 2,
+            maxLines = 6
         )
 
         var expanded by remember { mutableStateOf(false) }
@@ -111,14 +116,12 @@ fun PlexDownloaderScreen() {
             onClick = {
                 scope.launch {
                     val success = try {
-                        val response = RetrofitClient.plexServerService.sendDownloadToBackend(
-                            PlexDownloadRequest(
-                                url = url,
-                                name = name,
-                                category = selectedCategory
-                            )
+                        submitPlexDownload(
+                            service = RetrofitClient.plexServerService,
+                            url = url,
+                            name = name,
+                            category = selectedCategory
                         )
-                        response.success
                     } catch (e: Exception) {
                         Log.e("RemiHub", "Error adding download", e)
                         false
@@ -127,6 +130,7 @@ fun PlexDownloaderScreen() {
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
                     if (success) {
+                        url = ""
                         // Refresh the recent list after successful submission
                         try {
                             recentDownloads = loadRecentDownloads()
@@ -137,7 +141,7 @@ fun PlexDownloaderScreen() {
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = url.isNotBlank() && name.isNotBlank()
+            enabled = canSubmitPlexDownload(url, name)
         ) {
             Text("Add Download")
         }
@@ -166,6 +170,30 @@ fun PlexDownloaderScreen() {
         }
 
     }
+}
+
+internal fun canSubmitPlexDownload(url: String, name: String): Boolean {
+    return url.isNotBlank() && name.isNotBlank()
+}
+
+internal suspend fun submitPlexDownload(
+    service: PlexServerService,
+    url: String,
+    name: String,
+    category: String
+): Boolean {
+    if (!canSubmitPlexDownload(url, name)) {
+        return false
+    }
+
+    val response = service.sendDownloadToBackend(
+        PlexDownloadRequest(
+            url = url,
+            name = name,
+            category = category
+        )
+    )
+    return response.success
 }
 
 suspend fun loadRecentDownloads(): List<DownloadEntry> {
