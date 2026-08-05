@@ -21,6 +21,7 @@ import com.alex.remihub.rhstorage.RhStorageService
 import com.alex.remihub.speedtest.SpeedTestService
 import com.alex.remihub.spotify.RemiHubSpotifyService
 import com.alex.remihub.weather.WeatherService
+import com.alex.remihub.weightlifting.WeightliftingService
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -63,4 +64,5 @@ object RetrofitClient {
     val rhStorageService: RhStorageService by lazy { retrofit.create(RhStorageService::class.java) }
     val kidsInvestingService: KidsInvestingService by lazy { retrofit.create(KidsInvestingService::class.java) }
     val spotifyService: RemiHubSpotifyService by lazy { retrofit.create(RemiHubSpotifyService::class.java) }
+    val weightliftingService: WeightliftingService by lazy { retrofit.create(WeightliftingService::class.java) }
 }

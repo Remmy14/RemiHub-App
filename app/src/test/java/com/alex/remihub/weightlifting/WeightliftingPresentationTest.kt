@@ -1,0 +1,179 @@
+package com.alex.remihub.weightlifting
+
+import com.google.gson.Gson
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.math.BigDecimal
+import java.time.LocalDate
+
+class WeightliftingPresentationTest {
+    private val gson = Gson()
+
+    @Test
+    fun weekNavigationDoesNotLimitHistory() {
+        val week = LocalDate.of(2026, 8, 3)
+
+        assertEquals(LocalDate.of(2026, 7, 27), WeightliftingPresentation.previousWeek(week))
+        assertEquals(LocalDate.of(2026, 8, 10), WeightliftingPresentation.nextWeek(week))
+        assertEquals(LocalDate.of(2026, 8, 3), WeightliftingPresentation.normalizeWeekStart(LocalDate.of(2026, 8, 5)))
+    }
+
+    @Test
+    fun recommendationReasonCodesHaveUserFacingLabels() {
+        assertEquals(
+            "Target met. Increase weight next time.",
+            WeightliftingPresentation.recommendationLabel("target_met_increase")
+        )
+        assertEquals(
+            "Repeat this weight until the target is met.",
+            WeightliftingPresentation.recommendationLabel("target_not_met_repeat")
+        )
+        assertEquals(
+            "No completed workout yet. Start with your planned weight.",
+            WeightliftingPresentation.recommendationLabel("no_history")
+        )
+    }
+
+    @Test
+    fun targetResultLabelComparesCompletedEntryToConfiguredTargets() {
+        assertEquals(
+            "Target met",
+            WeightliftingPresentation.targetResultLabel(
+                reps = 12,
+                sets = 3,
+                targetReps = 12,
+                targetSets = 3
+            )
+        )
+        assertEquals(
+            "Target not met",
+            WeightliftingPresentation.targetResultLabel(
+                reps = 10,
+                sets = 3,
+                targetReps = 12,
+                targetSets = 3
+            )
+        )
+    }
+
+    @Test
+    fun exercisePayloadsSupportAddEditAndReorder() {
+        val create = WeightliftingExerciseCreateRequest(
+            name = "Bench Press",
+            targetReps = 12,
+            targetSets = 3,
+            weightIncrement = BigDecimal("2.5"),
+            notes = "Main lift"
+        )
+        val edit = WeightliftingExerciseUpdateRequest(
+            name = "Dumbbell Bench Press",
+            targetReps = 10,
+            targetSets = 4,
+            weightIncrement = BigDecimal("5"),
+            notes = "Incline next month"
+        )
+        val reorder = WeightliftingPresentation.buildReorderRequest(
+            listOf(
+                WeightliftingExercise(id = "a", name = "A"),
+                WeightliftingExercise(id = "b", name = "B")
+            )
+        )
+
+        assertEquals("Bench Press", create.name)
+        assertEquals(BigDecimal("5"), edit.weightIncrement)
+        assertEquals(1, reorder.exercises[0].displayOrder)
+        assertEquals(2, reorder.exercises[1].displayOrder)
+    }
+
+    @Test
+    fun clearRequestUsesExerciseWeekAndSlot() {
+        val update = WeightliftingEntryUpdateRequest(
+            workoutDate = "2026-08-04",
+            weight = BigDecimal("45.5"),
+            reps = 11,
+            sets = 3,
+            notes = "Edited",
+            completed = true
+        )
+        val request = WeightliftingEntryClearRequest(
+            exerciseId = "exercise-1",
+            weekStart = "2026-08-03",
+            workoutDaySlot = 2
+        )
+
+        assertEquals(BigDecimal("45.5"), update.weight)
+        assertEquals(11, update.reps)
+        assertEquals("exercise-1", request.exerciseId)
+        assertEquals("2026-08-03", request.weekStart)
+        assertEquals(2, request.workoutDaySlot)
+    }
+
+    @Test
+    fun archiveLanguageDoesNotPresentHistoryDeletion() {
+        assertEquals(
+            "Archive exercise. History stays available.",
+            WeightliftingPresentation.archiveLabel(active = true)
+        )
+        assertEquals("Restore exercise", WeightliftingPresentation.archiveLabel(active = false))
+    }
+
+    @Test
+    fun mutationGatePreventsDuplicateSubmissionsUntilFinished() {
+        val gate = WeightliftingMutationGate()
+
+        assertTrue(gate.tryStart("save:exercise:1"))
+        assertFalse(gate.tryStart("save:exercise:1"))
+        assertTrue(gate.isRunning("save:exercise:1"))
+        gate.finish("save:exercise:1")
+        assertTrue(gate.tryStart("save:exercise:1"))
+    }
+
+    @Test
+    fun uiStateRepresentsLoadingEmptyAndErrorStates() {
+        val loading = WeightliftingUiState(isInitialLoading = true)
+        val empty = WeightliftingUiState(
+            isInitialLoading = false,
+            grid = WeightliftingWeeklyGrid(
+                weekStart = "2026-08-03",
+                days = listOf(
+                    WeightliftingDaySlot(slot = 1, label = "A"),
+                    WeightliftingDaySlot(slot = 2, label = "B"),
+                    WeightliftingDaySlot(slot = 3, label = "C")
+                ),
+                exercises = emptyList()
+            )
+        )
+        val error = WeightliftingUiState(
+            isInitialLoading = false,
+            errorMessage = "Unable to reach RemiHub"
+        )
+
+        assertTrue(loading.isInitialLoading)
+        assertTrue(empty.grid!!.exercises.isEmpty())
+        assertEquals("Unable to reach RemiHub", error.errorMessage)
+    }
+
+    @Test
+    fun settingsUpdateSendsOnlyEditableDaySlotFields() {
+        val request = WeightliftingSettingsUpdateRequest(
+            weightUnit = "lb",
+            defaultWeightIncrement = BigDecimal("5"),
+            defaultTargetReps = 12,
+            defaultSets = 3,
+            days = listOf(
+                WeightliftingDaySlotUpdateRequest(slot = 1, label = "Push", weekday = "monday"),
+                WeightliftingDaySlotUpdateRequest(slot = 2, label = "Pull", weekday = "wednesday"),
+                WeightliftingDaySlotUpdateRequest(slot = 3, label = "Legs", weekday = "friday")
+            )
+        )
+
+        val json = gson.toJson(request)
+
+        assertTrue(json.contains("\"weight_unit\""))
+        assertTrue(json.contains("\"default_weight_increment\""))
+        assertTrue(json.contains("\"weekday\""))
+        assertFalse(json.contains("\"date\""))
+    }
+}
