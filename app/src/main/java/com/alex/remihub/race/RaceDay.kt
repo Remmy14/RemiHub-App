@@ -208,7 +208,7 @@ fun SetupScreen(
                         }
                     } catch (e: Exception) {
                         withContext(Dispatchers.Main) {
-                            raceStatusMessage = "❌ Failed to start race: ${e.localizedMessage}"
+                            raceStatusMessage = "❌ ${raceAdminErrorMessage("start race tracking", e)}"
                         }
                     } finally {
                         withContext(Dispatchers.Main) {
@@ -237,7 +237,7 @@ fun SetupScreen(
                         }
                     } catch (e: Exception) {
                         withContext(Dispatchers.Main) {
-                            raceStatusMessage = "❌ Failed to complete race: ${e.localizedMessage}"
+                            raceStatusMessage = "❌ ${raceAdminErrorMessage("complete race tracking", e)}"
                         }
                     } finally {
                         withContext(Dispatchers.Main) {
@@ -367,6 +367,7 @@ fun CreatePoolSection(
     var participantCount by remember { mutableStateOf(10) }
     var isCreating by remember { mutableStateOf(false) }
     var availablePools by remember { mutableStateOf(listOf<PoolSummary>()) }
+    var createPoolMessage by remember { mutableStateOf<String?>(null) }
 
     val coroutineScope = rememberCoroutineScope()
 
@@ -407,6 +408,7 @@ fun CreatePoolSection(
         Button(
             onClick = {
                 isCreating = true
+                createPoolMessage = null
                 coroutineScope.launch {
                     try {
                         val response = RetrofitClient.poolService.createPool(
@@ -421,9 +423,11 @@ fun CreatePoolSection(
 
                             // Auto-select new pool
                             onPoolSelected(response.id, response.name, participantCount)
+                            createPoolMessage = "Pool created successfully."
                         }
                     } catch (e: Exception) {
                         Log.e("CreatePool", "Failed to create pool", e)
+                        createPoolMessage = raceAdminErrorMessage("create a pool", e)
                     } finally {
                         isCreating = false
                     }
@@ -433,6 +437,14 @@ fun CreatePoolSection(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(if (isCreating) "Creating..." else "Create Pool")
+        }
+
+        createPoolMessage?.let {
+            Text(
+                text = it,
+                color = if (it.startsWith("Pool created")) Color(0xFF2E7D32) else Color.Red,
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -505,7 +517,7 @@ fun HoldToResetButton(
                                     onResetConfirmed()
                                     resetMessage = "✅ Draft reset successfully"
                                 } catch (e: Exception) {
-                                    resetMessage = "❌ Reset failed: ${e.localizedMessage}"
+                                    resetMessage = "❌ ${raceAdminErrorMessage("reset the draft", e)}"
                                 }
                             }
                         } else {
@@ -1058,7 +1070,9 @@ fun DraftSetupScreen() {
                                 }
                             } catch (e: Exception) {
                                 withContext(Dispatchers.Main) {
-                                    snackbarHostState.showSnackbar("Error: ${e.localizedMessage}")
+                                    snackbarHostState.showSnackbar(
+                                        raceAdminErrorMessage("submit the draft order", e)
+                                    )
                                 }
                             } finally {
                                 isSubmitting = false
@@ -1300,7 +1314,9 @@ fun DraftScreen() {
                                                         }
                                                     } catch (e: Exception) {
                                                         withContext(Dispatchers.Main) {
-                                                            snackbarHostState.showSnackbar("Error: ${e.localizedMessage}")
+                                                            snackbarHostState.showSnackbar(
+                                                                raceAdminErrorMessage("start the draft", e)
+                                                            )
                                                             isStartingDraft = false
                                                         }
                                                     }
@@ -1519,9 +1535,10 @@ fun DraftScreen() {
                                                     }
                                                 }
                                             } catch (e: Exception) {
-                                                println("Error submitting pick: ${e.localizedMessage}")
-                                                // TODO: Show snackbar or error indicator
                                                 withContext(Dispatchers.Main) {
+                                                    snackbarHostState.showSnackbar(
+                                                        raceAdminErrorMessage("submit the pick", e)
+                                                    )
                                                     isSubmitting = false
                                                 }
                                             }

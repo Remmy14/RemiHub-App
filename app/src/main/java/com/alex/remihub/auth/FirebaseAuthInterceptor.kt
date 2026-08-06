@@ -2,38 +2,33 @@ package com.alex.remihub.auth
 
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class FirebaseAuthInterceptor(
-    private val firebaseAuth: FirebaseAuth = FirebaseAuth.getInstance()
+internal class FirebaseAuthInterceptor(
+    private val tokenProvider: AuthTokenProvider = FirebaseAuthTokenProvider()
 ) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val originalRequest = chain.request()
-        val isPublicRequest = AuthRequestPolicy.isPublicPath(
+        val isPublicRequest = AuthRequestPolicy.isPublicRequest(
+            originalRequest.method,
             originalRequest.url.encodedPath
         )
-        val user = firebaseAuth.currentUser
 
-        if (user == null) {
-            if (isPublicRequest) {
-                return chain.proceed(originalRequest)
-            }
+        if (isPublicRequest) {
+            return chain.proceed(originalRequest)
+        }
 
+        if (!tokenProvider.hasSignedInUser()) {
             throw IOException("RemiHub authentication is required")
         }
 
-        val initialToken = getIdToken(user, forceRefresh = false)
+        val initialToken = tokenProvider.getIdToken(forceRefresh = false)
         if (initialToken.isNullOrBlank()) {
-            if (isPublicRequest) {
-                return chain.proceed(originalRequest)
-            }
-
             throw IOException("Unable to obtain a Firebase authentication token")
         }
 
@@ -44,7 +39,7 @@ class FirebaseAuthInterceptor(
             return response
         }
 
-        val refreshedToken = getIdToken(user, forceRefresh = true)
+        val refreshedToken = tokenProvider.getIdToken(forceRefresh = true)
         if (refreshedToken.isNullOrBlank()) {
             return response
         }
@@ -53,7 +48,25 @@ class FirebaseAuthInterceptor(
         return chain.proceed(withBearerToken(originalRequest, refreshedToken))
     }
 
-    private fun getIdToken(user: FirebaseUser, forceRefresh: Boolean): String? {
+    private fun withBearerToken(request: Request, token: String): Request {
+        return request.newBuilder()
+            .header("Authorization", "Bearer $token")
+            .build()
+    }
+}
+
+internal interface AuthTokenProvider {
+    fun hasSignedInUser(): Boolean
+    fun getIdToken(forceRefresh: Boolean): String?
+}
+
+private class FirebaseAuthTokenProvider(
+    private val firebaseAuth: FirebaseAuth = FirebaseAuth.getInstance()
+) : AuthTokenProvider {
+    override fun hasSignedInUser(): Boolean = firebaseAuth.currentUser != null
+
+    override fun getIdToken(forceRefresh: Boolean): String? {
+        val user = firebaseAuth.currentUser ?: return null
         return try {
             Tasks.await(
                 user.getIdToken(forceRefresh),
@@ -63,12 +76,6 @@ class FirebaseAuthInterceptor(
         } catch (_: Exception) {
             null
         }
-    }
-
-    private fun withBearerToken(request: Request, token: String): Request {
-        return request.newBuilder()
-            .header("Authorization", "Bearer $token")
-            .build()
     }
 
     private companion object {
