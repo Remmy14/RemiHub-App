@@ -165,3 +165,47 @@ class WeightliftingMutationGate {
 
     fun isRunning(key: String): Boolean = key in inFlight
 }
+
+object WeightliftingGridLayout {
+    const val ExerciseColumnWidth = 128
+    const val DayColumnWidth = 118
+    const val ColumnGap = 8
+
+    const val EffectiveExerciseColumnWidth = ExerciseColumnWidth - ColumnGap
+}
+
+object WeightliftingMutationKeys {
+    fun entrySave(exerciseId: String, slot: Int): String = mutationKey("entry", exerciseId, slot)
+
+    fun entryClear(exerciseId: String, slot: Int): String = mutationKey("clear", exerciseId, slot)
+
+    fun exercise(exerciseId: String): String = mutationKey("exercise", exerciseId, 0)
+
+    fun newExercise(): String = mutationKey("exercise", "new", 0)
+
+    fun reorder(exerciseId: String): String = mutationKey("reorder", exerciseId, 0)
+
+    fun archive(exerciseId: String): String = mutationKey("archive", exerciseId, 0)
+
+    fun restore(exerciseId: String): String = mutationKey("restore", exerciseId, 0)
+
+    const val Settings = "settings"
+
+    private fun mutationKey(prefix: String, id: String, slot: Int): String {
+        return "$prefix:$id:$slot"
+    }
+}
+
+fun WeightliftingUiState.isEntrySaveInProgress(selection: WeightliftingCellSelection): Boolean {
+    return mutationInProgress == WeightliftingMutationKeys.entrySave(
+        selection.exercise.id,
+        selection.day.slot
+    )
+}
+
+fun WeightliftingUiState.isEntryClearInProgress(selection: WeightliftingCellSelection): Boolean {
+    return mutationInProgress == WeightliftingMutationKeys.entryClear(
+        selection.exercise.id,
+        selection.day.slot
+    )
+}

@@ -141,7 +141,7 @@ class WeightliftingViewModel(
         completed: Boolean
     ) {
         val weekStart = _uiState.value.selectedWeekStart.toString()
-        val key = mutationKey("entry", selection.exercise.id, selection.day.slot)
+        val key = WeightliftingMutationKeys.entrySave(selection.exercise.id, selection.day.slot)
         mutate(key) {
             repository.upsertEntry(
                 WeightliftingEntryUpsertRequest(
@@ -160,13 +160,13 @@ class WeightliftingViewModel(
                 selectedCell = null,
                 successMessage = "Workout entry saved."
             )
-            refreshGridSilently()
+            refreshGridSilentlyAsync()
         }
     }
 
     fun clearEntry(selection: WeightliftingCellSelection) {
         val weekStart = _uiState.value.selectedWeekStart.toString()
-        val key = mutationKey("clear", selection.exercise.id, selection.day.slot)
+        val key = WeightliftingMutationKeys.entryClear(selection.exercise.id, selection.day.slot)
         mutate(key) {
             repository.clearEntry(
                 WeightliftingEntryClearRequest(
@@ -179,7 +179,7 @@ class WeightliftingViewModel(
                 selectedCell = null,
                 successMessage = "Workout entry cleared."
             )
-            refreshGridSilently()
+            refreshGridSilentlyAsync()
         }
     }
 
@@ -196,7 +196,8 @@ class WeightliftingViewModel(
             _uiState.value = _uiState.value.copy(errorMessage = "Exercise name is required.")
             return
         }
-        val key = mutationKey("exercise", existing?.id ?: "new", 0)
+        val key = existing?.let { WeightliftingMutationKeys.exercise(it.id) }
+            ?: WeightliftingMutationKeys.newExercise()
         mutate(key) {
             if (existing == null) {
                 repository.createExercise(
@@ -236,7 +237,7 @@ class WeightliftingViewModel(
         val target = index + direction
         if (index == -1 || target !in active.indices) return
         active[index] = active[target].also { active[target] = active[index] }
-        val key = mutationKey("reorder", exerciseId, 0)
+        val key = WeightliftingMutationKeys.reorder(exerciseId)
         mutate(key) {
             repository.reorderExercises(WeightliftingPresentation.buildReorderRequest(active))
             _uiState.value = _uiState.value.copy(successMessage = "Exercise order updated.")
@@ -245,7 +246,7 @@ class WeightliftingViewModel(
     }
 
     fun archiveExercise(exerciseId: String) {
-        val key = mutationKey("archive", exerciseId, 0)
+        val key = WeightliftingMutationKeys.archive(exerciseId)
         mutate(key) {
             repository.archiveExercise(exerciseId)
             _uiState.value = _uiState.value.copy(successMessage = "Exercise archived. History remains available.")
@@ -255,7 +256,7 @@ class WeightliftingViewModel(
     }
 
     fun restoreExercise(exerciseId: String) {
-        val key = mutationKey("restore", exerciseId, 0)
+        val key = WeightliftingMutationKeys.restore(exerciseId)
         mutate(key) {
             repository.restoreExercise(exerciseId)
             _uiState.value = _uiState.value.copy(successMessage = "Exercise restored.")
@@ -294,7 +295,7 @@ class WeightliftingViewModel(
             _uiState.value = _uiState.value.copy(errorMessage = "Workout day labels are required.")
             return
         }
-        mutate("settings") {
+        mutate(WeightliftingMutationKeys.Settings) {
             val settings = repository.updateSettings(request)
             _uiState.value = _uiState.value.copy(
                 settings = settings,
@@ -327,6 +328,18 @@ class WeightliftingViewModel(
         )
     }
 
+    private fun refreshGridSilentlyAsync() {
+        viewModelScope.launch {
+            try {
+                refreshGridSilently()
+            } catch (throwable: Throwable) {
+                _uiState.value = _uiState.value.copy(
+                    errorMessage = repository.userMessage(throwable)
+                )
+            }
+        }
+    }
+
     private fun mutate(key: String, operation: suspend () -> Unit) {
         if (_uiState.value.mutationInProgress != null || !mutationGate.tryStart(key)) return
         viewModelScope.launch {
@@ -346,9 +359,5 @@ class WeightliftingViewModel(
                 _uiState.value = _uiState.value.copy(mutationInProgress = null)
             }
         }
-    }
-
-    private fun mutationKey(prefix: String, id: String, slot: Int): String {
-        return "$prefix:$id:$slot"
     }
 }

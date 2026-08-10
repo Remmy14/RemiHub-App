@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.math.BigDecimal
@@ -141,7 +142,8 @@ fun WeightliftingScreen(viewModel: WeightliftingViewModel = viewModel()) {
         EntryEditorDialog(
             selection = selection,
             unit = state.grid?.weightUnit ?: selection.exercise.weightUnit,
-            mutationInProgress = state.mutationInProgress != null,
+            saveInProgress = state.isEntrySaveInProgress(selection),
+            clearInProgress = state.isEntryClearInProgress(selection),
             onDismiss = viewModel::closeCellEditor,
             onSave = viewModel::saveEntry,
             onClear = viewModel::clearEntry
@@ -266,14 +268,14 @@ private fun WeeklyGridTab(
 
     val scrollState = rememberScrollState()
     Row(modifier = Modifier.fillMaxWidth()) {
-        GridHeaderCell("Exercise", width = 128)
+        GridHeaderCell("Exercise", width = WeightliftingGridLayout.ExerciseColumnWidth)
         Row(
             modifier = Modifier
                 .weight(1f)
                 .horizontalScroll(scrollState)
         ) {
             grid.days.forEach { day ->
-                GridHeaderCell(WeightliftingPresentation.dayHeader(day), width = 118)
+                GridHeaderCell(WeightliftingPresentation.dayHeader(day), width = WeightliftingGridLayout.DayColumnWidth)
             }
         }
     }
@@ -315,8 +317,9 @@ private fun ExerciseNameCell(
 ) {
     Surface(
         modifier = Modifier
-            .width(128.dp)
+            .width(WeightliftingGridLayout.ExerciseColumnWidth.dp)
             .height(80.dp)
+            .padding(end = WeightliftingGridLayout.ColumnGap.dp)
             .clickable(onClick = onClick),
         color = MaterialTheme.colorScheme.primaryContainer,
         shape = RoundedCornerShape(8.dp)
@@ -328,7 +331,9 @@ private fun ExerciseNameCell(
             Text(
                 text = exercise.name,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "History",
@@ -389,7 +394,7 @@ private fun GridHeaderCell(text: String, width: Int) {
         modifier = Modifier
             .width(width.dp)
             .height(56.dp)
-            .padding(end = 8.dp),
+            .padding(end = WeightliftingGridLayout.ColumnGap.dp),
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.secondaryContainer
     ) {
@@ -412,9 +417,9 @@ private fun WorkoutCell(
 ) {
     Surface(
         modifier = Modifier
-            .width(118.dp)
+            .width(WeightliftingGridLayout.DayColumnWidth.dp)
             .height(80.dp)
-            .padding(end = 8.dp)
+            .padding(end = WeightliftingGridLayout.ColumnGap.dp)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(8.dp),
         color = if (entry == null) {
@@ -840,7 +845,8 @@ private fun DaySlotEditor(day: WeightliftingDaySlot, onChange: (WeightliftingDay
 private fun EntryEditorDialog(
     selection: WeightliftingCellSelection,
     unit: String,
-    mutationInProgress: Boolean,
+    saveInProgress: Boolean,
+    clearInProgress: Boolean,
     onDismiss: () -> Unit,
     onSave: (WeightliftingCellSelection, BigDecimal, Int, Int?, String?, Boolean) -> Unit,
     onClear: (WeightliftingCellSelection) -> Unit
@@ -854,9 +860,10 @@ private fun EntryEditorDialog(
     val parsedWeight = WeightliftingPresentation.parseDecimal(weight)
     val parsedReps = reps.toIntOrNull()
     val parsedSets = sets.toIntOrNull()
+    val actionInProgress = saveInProgress || clearInProgress
 
     AlertDialog(
-        onDismissRequest = { if (!mutationInProgress) onDismiss() },
+        onDismissRequest = onDismiss,
         title = { Text(selection.exercise.name) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -893,20 +900,20 @@ private fun EntryEditorDialog(
                 onClick = {
                     onSave(selection, parsedWeight!!, parsedReps!!, parsedSets, notes, completed)
                 },
-                enabled = !mutationInProgress && parsedWeight != null && parsedReps != null
+                enabled = !actionInProgress && parsedWeight != null && parsedReps != null
             ) {
-                Text(if (mutationInProgress) "Saving" else "Save")
+                Text(if (saveInProgress) "Saving" else "Save")
             }
         },
         dismissButton = {
             Row {
                 TextButton(
                     onClick = { onClear(selection) },
-                    enabled = !mutationInProgress && entry != null
+                    enabled = !actionInProgress && entry != null
                 ) {
                     Text("Clear")
                 }
-                TextButton(onClick = onDismiss, enabled = !mutationInProgress) {
+                TextButton(onClick = onDismiss, enabled = !actionInProgress) {
                     Text("Cancel")
                 }
             }

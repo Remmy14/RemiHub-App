@@ -131,6 +131,58 @@ class WeightliftingPresentationTest {
     }
 
     @Test
+    fun weekGridExerciseHeaderAndCellsShareEffectiveColumnBoundary() {
+        assertEquals(
+            WeightliftingGridLayout.ExerciseColumnWidth - WeightliftingGridLayout.ColumnGap,
+            WeightliftingGridLayout.EffectiveExerciseColumnWidth
+        )
+        assertEquals(120, WeightliftingGridLayout.EffectiveExerciseColumnWidth)
+        assertEquals(118, WeightliftingGridLayout.DayColumnWidth)
+    }
+
+    @Test
+    fun entryMutationStateIsScopedToSelectedExerciseAndDay() {
+        val selected = WeightliftingCellSelection(
+            exercise = WeightliftingExercise(id = "bench", name = "Bench Press"),
+            day = WeightliftingDaySlot(slot = 1, label = "Day 1"),
+            entry = null
+        )
+        val otherDay = selected.copy(day = WeightliftingDaySlot(slot = 2, label = "Day 2"))
+        val otherExercise = selected.copy(exercise = WeightliftingExercise(id = "squat", name = "Squat"))
+
+        val savingSelected = WeightliftingUiState(
+            mutationInProgress = WeightliftingMutationKeys.entrySave("bench", 1)
+        )
+
+        assertTrue(savingSelected.isEntrySaveInProgress(selected))
+        assertFalse(savingSelected.isEntrySaveInProgress(otherDay))
+        assertFalse(savingSelected.isEntrySaveInProgress(otherExercise))
+        assertFalse(savingSelected.isEntryClearInProgress(selected))
+    }
+
+    @Test
+    fun failedEntryMutationCanReturnToIdleAndRetry() {
+        val key = WeightliftingMutationKeys.entrySave("bench", 1)
+        val gate = WeightliftingMutationGate()
+
+        assertTrue(gate.tryStart(key))
+        gate.finish(key)
+
+        val recoveredState = WeightliftingUiState(
+            selectedCell = WeightliftingCellSelection(
+                exercise = WeightliftingExercise(id = "bench", name = "Bench Press"),
+                day = WeightliftingDaySlot(slot = 1, label = "Day 1"),
+                entry = null
+            ),
+            mutationInProgress = null,
+            errorMessage = "Unable to reach RemiHub"
+        )
+
+        assertFalse(recoveredState.isEntrySaveInProgress(recoveredState.selectedCell!!))
+        assertTrue(gate.tryStart(key))
+    }
+
+    @Test
     fun uiStateRepresentsLoadingEmptyAndErrorStates() {
         val loading = WeightliftingUiState(isInitialLoading = true)
         val empty = WeightliftingUiState(
