@@ -265,50 +265,76 @@ private fun WeeklyGridTab(
     }
 
     val scrollState = rememberScrollState()
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            Row(modifier = Modifier.horizontalScroll(scrollState)) {
-                GridHeaderCell("Exercise", width = 128)
-                grid.days.forEach { day ->
-                    GridHeaderCell(WeightliftingPresentation.dayHeader(day), width = 118)
-                }
+    Row(modifier = Modifier.fillMaxWidth()) {
+        GridHeaderCell("Exercise", width = 128)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(scrollState)
+        ) {
+            grid.days.forEach { day ->
+                GridHeaderCell(WeightliftingPresentation.dayHeader(day), width = 118)
             }
         }
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+
+    LazyColumn(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(bottom = 80.dp)
+    ) {
         items(grid.exercises, key = { it.id }) { exercise ->
-            Row(modifier = Modifier.horizontalScroll(scrollState)) {
-                Surface(
+            Row(modifier = Modifier.fillMaxWidth()) {
+                ExerciseNameCell(
+                    exercise = exercise,
+                    onClick = { onLoadHistory(exercise.id) }
+                )
+                Row(
                     modifier = Modifier
-                        .width(128.dp)
-                        .height(80.dp)
-                        .clickable { onLoadHistory(exercise.id) },
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(8.dp)
+                        .weight(1f)
+                        .horizontalScroll(scrollState)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = exercise.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "History",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                    grid.days.forEach { day ->
+                        WorkoutCell(
+                            entry = WeightliftingPresentation.cellFor(exercise, day),
+                            unit = grid.weightUnit,
+                            hasRecommendation = exercise.suggestedNext != null,
+                            onClick = { onSelectCell(exercise, day) }
                         )
                     }
                 }
-                grid.days.forEach { day ->
-                    WorkoutCell(
-                        entry = WeightliftingPresentation.cellFor(exercise, day),
-                        unit = grid.weightUnit,
-                        hasRecommendation = exercise.suggestedNext != null,
-                        onClick = { onSelectCell(exercise, day) }
-                    )
-                }
             }
+        }
+    }
+}
+
+@Composable
+private fun ExerciseNameCell(
+    exercise: WeightliftingExercise,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .width(128.dp)
+            .height(80.dp)
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = exercise.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "History",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+            )
         }
     }
 }
