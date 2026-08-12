@@ -144,6 +144,7 @@ fun WeightliftingScreen(viewModel: WeightliftingViewModel = viewModel()) {
             unit = state.grid?.weightUnit ?: selection.exercise.weightUnit,
             saveInProgress = state.isEntrySaveInProgress(selection),
             clearInProgress = state.isEntryClearInProgress(selection),
+            errorMessage = state.entryDialogErrorMessage,
             onDismiss = viewModel::closeCellEditor,
             onSave = viewModel::saveEntry,
             onClear = viewModel::clearEntry
@@ -562,10 +563,18 @@ private fun ExerciseCard(
                 OutlinedButton(onClick = onHistory) {
                     Text("History")
                 }
-                OutlinedButton(onClick = onArchive, enabled = !mutationInProgress) {
-                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Archive")
+                OutlinedButton(
+                    onClick = onArchive,
+                    enabled = !mutationInProgress,
+                    modifier = Modifier.size(WeightliftingExerciseActionsLayout.ArchiveButtonSize.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = WeightliftingPresentation.archiveLabel(exercise.active),
+                        modifier = Modifier.size(WeightliftingExerciseActionsLayout.ArchiveIconSize.dp)
+                    )
                 }
             }
         }
@@ -847,6 +856,7 @@ private fun EntryEditorDialog(
     unit: String,
     saveInProgress: Boolean,
     clearInProgress: Boolean,
+    errorMessage: String?,
     onDismiss: () -> Unit,
     onSave: (WeightliftingCellSelection, BigDecimal, Int, Int?, String?, Boolean) -> Unit,
     onClear: (WeightliftingCellSelection) -> Unit
@@ -892,6 +902,13 @@ private fun EntryEditorDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = completed, onCheckedChange = { completed = it })
                     Text("Completed")
+                }
+                errorMessage?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        text = it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
         },

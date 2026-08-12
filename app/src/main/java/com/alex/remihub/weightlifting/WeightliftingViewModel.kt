@@ -34,12 +34,13 @@ data class WeightliftingUiState(
     val isInitialLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val mutationInProgress: String? = null,
+    val entryDialogErrorMessage: String? = null,
     val errorMessage: String? = null,
     val successMessage: String? = null
 )
 
 class WeightliftingViewModel(
-    private val repository: WeightliftingRepository = WeightliftingRepository()
+    private val repository: WeightliftingDataSource = WeightliftingRepository()
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(WeightliftingUiState())
     val uiState: StateFlow<WeightliftingUiState> = _uiState.asStateFlow()
@@ -111,13 +112,17 @@ class WeightliftingViewModel(
                 day = day,
                 entry = WeightliftingPresentation.cellFor(exercise, day)
             ),
+            entryDialogErrorMessage = null,
             errorMessage = null,
             successMessage = null
         )
     }
 
     fun closeCellEditor() {
-        _uiState.value = _uiState.value.copy(selectedCell = null)
+        _uiState.value = _uiState.value.copy(
+            selectedCell = null,
+            entryDialogErrorMessage = null
+        )
     }
 
     fun editExercise(exercise: WeightliftingExercise?) {
@@ -158,6 +163,7 @@ class WeightliftingViewModel(
             )
             _uiState.value = _uiState.value.copy(
                 selectedCell = null,
+                entryDialogErrorMessage = null,
                 successMessage = "Workout entry saved."
             )
             refreshGridSilentlyAsync()
@@ -177,6 +183,7 @@ class WeightliftingViewModel(
             )
             _uiState.value = _uiState.value.copy(
                 selectedCell = null,
+                entryDialogErrorMessage = null,
                 successMessage = "Workout entry cleared."
             )
             refreshGridSilentlyAsync()
@@ -341,18 +348,28 @@ class WeightliftingViewModel(
     }
 
     private fun mutate(key: String, operation: suspend () -> Unit) {
-        if (_uiState.value.mutationInProgress != null || !mutationGate.tryStart(key)) return
-        viewModelScope.launch {
+        if (_uiState.value.mutationInProgress != null || !mutationGate.tryStart(key)) {
+            val message = "A Weightlifting update is still finishing. Try again in a moment."
             _uiState.value = _uiState.value.copy(
-                mutationInProgress = key,
-                errorMessage = null,
-                successMessage = null
+                entryDialogErrorMessage = message.takeIf { key.startsWith("entry:") || key.startsWith("clear:") },
+                errorMessage = message
             )
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            mutationInProgress = key,
+            entryDialogErrorMessage = null,
+            errorMessage = null,
+            successMessage = null
+        )
+        viewModelScope.launch {
             try {
                 operation()
             } catch (throwable: Throwable) {
+                val message = repository.userMessage(throwable)
                 _uiState.value = _uiState.value.copy(
-                    errorMessage = repository.userMessage(throwable)
+                    entryDialogErrorMessage = message.takeIf { key.startsWith("entry:") || key.startsWith("clear:") },
+                    errorMessage = message
                 )
             } finally {
                 mutationGate.finish(key)

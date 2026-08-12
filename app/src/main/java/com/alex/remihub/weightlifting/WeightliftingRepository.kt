@@ -5,60 +5,79 @@ import com.google.gson.Gson
 import retrofit2.HttpException
 import java.io.IOException
 
+interface WeightliftingDataSource {
+    suspend fun getSettings(): WeightliftingSettings
+    suspend fun updateSettings(request: WeightliftingSettingsUpdateRequest): WeightliftingSettings
+    suspend fun listExercises(includeArchived: Boolean): List<WeightliftingExercise>
+    suspend fun createExercise(request: WeightliftingExerciseCreateRequest): WeightliftingExercise
+    suspend fun updateExercise(
+        exerciseId: String,
+        request: WeightliftingExerciseUpdateRequest
+    ): WeightliftingExercise
+    suspend fun reorderExercises(request: WeightliftingExerciseReorderRequest): List<WeightliftingExercise>
+    suspend fun archiveExercise(exerciseId: String): WeightliftingExercise
+    suspend fun restoreExercise(exerciseId: String): WeightliftingExercise
+    suspend fun getWeeklyGrid(weekStart: String): WeightliftingWeeklyGrid
+    suspend fun upsertEntry(request: WeightliftingEntryUpsertRequest): WeightliftingEntry
+    suspend fun clearEntry(request: WeightliftingEntryClearRequest): WeightliftingClearResult
+    suspend fun getExerciseHistory(exerciseId: String): WeightliftingExerciseHistory
+    fun userMessage(throwable: Throwable): String
+}
+
 class WeightliftingRepository(
     private val service: WeightliftingService = RetrofitClient.weightliftingService,
     private val gson: Gson = Gson()
-) {
-    suspend fun getSettings(): WeightliftingSettings = service.getSettings().data
+) : WeightliftingDataSource {
+    override suspend fun getSettings(): WeightliftingSettings = service.getSettings().data
 
-    suspend fun updateSettings(request: WeightliftingSettingsUpdateRequest): WeightliftingSettings {
+    override suspend fun updateSettings(request: WeightliftingSettingsUpdateRequest): WeightliftingSettings {
         return service.updateSettings(request).data
     }
 
-    suspend fun listExercises(includeArchived: Boolean): List<WeightliftingExercise> {
+    override suspend fun listExercises(includeArchived: Boolean): List<WeightliftingExercise> {
         return service.listExercises(includeArchived).data
     }
 
-    suspend fun createExercise(request: WeightliftingExerciseCreateRequest): WeightliftingExercise {
+    override suspend fun createExercise(request: WeightliftingExerciseCreateRequest): WeightliftingExercise {
         return service.createExercise(request).data
     }
 
-    suspend fun updateExercise(
+    override suspend fun updateExercise(
         exerciseId: String,
         request: WeightliftingExerciseUpdateRequest
     ): WeightliftingExercise {
         return service.updateExercise(exerciseId, request).data
     }
 
-    suspend fun reorderExercises(request: WeightliftingExerciseReorderRequest): List<WeightliftingExercise> {
+    override suspend fun reorderExercises(request: WeightliftingExerciseReorderRequest): List<WeightliftingExercise> {
         return service.reorderExercises(request).data
     }
 
-    suspend fun archiveExercise(exerciseId: String): WeightliftingExercise {
+    override suspend fun archiveExercise(exerciseId: String): WeightliftingExercise {
         return service.archiveExercise(exerciseId).data
     }
 
-    suspend fun restoreExercise(exerciseId: String): WeightliftingExercise {
+    override suspend fun restoreExercise(exerciseId: String): WeightliftingExercise {
         return service.restoreExercise(exerciseId).data
     }
 
-    suspend fun getWeeklyGrid(weekStart: String): WeightliftingWeeklyGrid {
+    override suspend fun getWeeklyGrid(weekStart: String): WeightliftingWeeklyGrid {
         return service.getWeeklyGrid(weekStart).data
     }
 
-    suspend fun upsertEntry(request: WeightliftingEntryUpsertRequest): WeightliftingEntry {
+    override suspend fun upsertEntry(request: WeightliftingEntryUpsertRequest): WeightliftingEntry {
         return service.upsertEntry(request).data
     }
 
-    suspend fun clearEntry(request: WeightliftingEntryClearRequest): WeightliftingClearResult {
+    override suspend fun clearEntry(request: WeightliftingEntryClearRequest): WeightliftingClearResult {
         return service.clearEntry(request).data
     }
 
-    suspend fun getExerciseHistory(exerciseId: String): WeightliftingExerciseHistory {
+    override suspend fun getExerciseHistory(exerciseId: String): WeightliftingExerciseHistory {
         return service.getExerciseHistory(exerciseId).data
     }
 
-    fun userMessage(throwable: Throwable): String {
+    override fun userMessage(throwable: Throwable): String {
         return when (throwable) {
             is HttpException -> {
                 val detail = runCatching {

@@ -174,6 +174,11 @@ object WeightliftingGridLayout {
     const val EffectiveExerciseColumnWidth = ExerciseColumnWidth - ColumnGap
 }
 
+object WeightliftingExerciseActionsLayout {
+    const val ArchiveButtonSize = 48
+    const val ArchiveIconSize = 24
+}
+
 object WeightliftingMutationKeys {
     fun entrySave(exerciseId: String, slot: Int): String = mutationKey("entry", exerciseId, slot)
 

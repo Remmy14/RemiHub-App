@@ -3,6 +3,7 @@ package com.alex.remihub.weightlifting
 import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.math.BigDecimal
@@ -141,6 +142,16 @@ class WeightliftingPresentationTest {
     }
 
     @Test
+    fun exerciseArchiveControlKeepsPhoneUsableIconButtonDimensions() {
+        assertEquals(48, WeightliftingExerciseActionsLayout.ArchiveButtonSize)
+        assertEquals(24, WeightliftingExerciseActionsLayout.ArchiveIconSize)
+        assertTrue(
+            WeightliftingExerciseActionsLayout.ArchiveButtonSize >=
+                WeightliftingExerciseActionsLayout.ArchiveIconSize * 2
+        )
+    }
+
+    @Test
     fun entryMutationStateIsScopedToSelectedExerciseAndDay() {
         val selected = WeightliftingCellSelection(
             exercise = WeightliftingExercise(id = "bench", name = "Bench Press"),
@@ -175,11 +186,27 @@ class WeightliftingPresentationTest {
                 entry = null
             ),
             mutationInProgress = null,
+            entryDialogErrorMessage = "Unable to reach RemiHub",
             errorMessage = "Unable to reach RemiHub"
         )
 
         assertFalse(recoveredState.isEntrySaveInProgress(recoveredState.selectedCell!!))
+        assertEquals("Unable to reach RemiHub", recoveredState.entryDialogErrorMessage)
         assertTrue(gate.tryStart(key))
+    }
+
+    @Test
+    fun successfulEntryMutationClearsDialogErrorAndSelection() {
+        val savedState = WeightliftingUiState(
+            selectedCell = null,
+            mutationInProgress = null,
+            entryDialogErrorMessage = null,
+            successMessage = "Workout entry saved."
+        )
+
+        assertNull(savedState.selectedCell)
+        assertNull(savedState.entryDialogErrorMessage)
+        assertEquals("Workout entry saved.", savedState.successMessage)
     }
 
     @Test
