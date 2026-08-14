@@ -210,6 +210,55 @@ class WeightliftingPresentationTest {
     }
 
     @Test
+    fun gridRefreshResultDoesNotRestartCompletedEntryMutation() {
+        val settings = WeightliftingSettings(
+            weightUnit = "lb",
+            defaultWeightIncrement = BigDecimal("5"),
+            defaultTargetReps = 12,
+            defaultSets = 3,
+            days = listOf(
+                WeightliftingDaySlot(slot = 1, label = "Push"),
+                WeightliftingDaySlot(slot = 2, label = "Pull"),
+                WeightliftingDaySlot(slot = 3, label = "Legs")
+            )
+        )
+        val grid = WeightliftingWeeklyGrid(
+            weekStart = "2026-08-03",
+            weightUnit = "lb",
+            days = settings.days,
+            exercises = listOf(WeightliftingExercise(id = "bench", name = "Bench Press"))
+        )
+        val idleAfterSave = WeightliftingUiState(
+            mutationInProgress = null,
+            successMessage = "Workout entry saved."
+        )
+
+        val refreshed = idleAfterSave.withRefreshedGrid(settings, grid)
+
+        assertNull(refreshed.mutationInProgress)
+        assertEquals("Workout entry saved.", refreshed.successMessage)
+        assertEquals(settings, refreshed.settings)
+        assertEquals(grid, refreshed.grid)
+    }
+
+    @Test
+    fun archivedExerciseRefreshDoesNotRestartCompletedMutation() {
+        val idleAfterArchive = WeightliftingUiState(
+            mutationInProgress = null,
+            successMessage = "Exercise archived."
+        )
+        val archivedExercises = listOf(
+            WeightliftingExercise(id = "press", name = "Shoulder Press", active = false)
+        )
+
+        val refreshed = idleAfterArchive.withArchivedExercises(archivedExercises)
+
+        assertNull(refreshed.mutationInProgress)
+        assertEquals("Exercise archived.", refreshed.successMessage)
+        assertEquals(archivedExercises, refreshed.archivedExercises)
+    }
+
+    @Test
     fun uiStateRepresentsLoadingEmptyAndErrorStates() {
         val loading = WeightliftingUiState(isInitialLoading = true)
         val empty = WeightliftingUiState(

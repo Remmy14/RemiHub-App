@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -315,10 +316,11 @@ class WeightliftingViewModel(
     private fun refreshArchived() {
         viewModelScope.launch {
             try {
-                _uiState.value = _uiState.value.copy(
-                    archivedExercises = repository.listExercises(includeArchived = true)
-                        .filterNot { it.active }
-                )
+                val archivedExercises = repository.listExercises(includeArchived = true)
+                    .filterNot { it.active }
+                _uiState.update { state ->
+                    state.withArchivedExercises(archivedExercises)
+                }
             } catch (throwable: Throwable) {
                 _uiState.value = _uiState.value.copy(
                     errorMessage = repository.userMessage(throwable)
@@ -329,10 +331,11 @@ class WeightliftingViewModel(
 
     private suspend fun refreshGridSilently() {
         val week = _uiState.value.selectedWeekStart
-        _uiState.value = _uiState.value.copy(
-            settings = repository.getSettings(),
-            grid = repository.getWeeklyGrid(week.toString())
-        )
+        val settings = repository.getSettings()
+        val grid = repository.getWeeklyGrid(week.toString())
+        _uiState.update { state ->
+            state.withRefreshedGrid(settings, grid)
+        }
     }
 
     private fun refreshGridSilentlyAsync() {
@@ -377,4 +380,20 @@ class WeightliftingViewModel(
             }
         }
     }
+}
+
+internal fun WeightliftingUiState.withRefreshedGrid(
+    settings: WeightliftingSettings,
+    grid: WeightliftingWeeklyGrid
+): WeightliftingUiState {
+    return copy(
+        settings = settings,
+        grid = grid
+    )
+}
+
+internal fun WeightliftingUiState.withArchivedExercises(
+    archivedExercises: List<WeightliftingExercise>
+): WeightliftingUiState {
+    return copy(archivedExercises = archivedExercises)
 }
