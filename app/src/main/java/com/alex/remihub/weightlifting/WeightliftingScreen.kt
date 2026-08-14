@@ -1,6 +1,10 @@
 package com.alex.remihub.weightlifting
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Paint
+import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,7 +60,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,7 +72,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -88,17 +90,7 @@ fun WeightliftingScreen(viewModel: WeightliftingViewModel = viewModel()) {
     val displayPreferences = remember(context) { WeightliftingDisplayPreferences(context) }
     val keepScreenOn by displayPreferences.keepScreenOn.collectAsState(initial = false)
     val scope = rememberCoroutineScope()
-    val view = LocalView.current
-
-    DisposableEffect(view) {
-        val originalKeepScreenOn = view.keepScreenOn
-        onDispose {
-            view.keepScreenOn = originalKeepScreenOn
-        }
-    }
-    SideEffect {
-        view.keepScreenOn = keepScreenOn
-    }
+    KeepScreenOnEffect(keepScreenOn)
 
     LaunchedEffect(state.errorMessage) {
         state.errorMessage?.let { snackbarHostState.showSnackbar(it) }
@@ -193,6 +185,36 @@ fun WeightliftingScreen(viewModel: WeightliftingViewModel = viewModel()) {
             onSave = viewModel::saveExercise
         )
     }
+}
+
+@Composable
+private fun KeepScreenOnEffect(enabled: Boolean) {
+    val activity = LocalContext.current.findActivity()
+
+    DisposableEffect(activity, enabled) {
+        if (activity == null) {
+            return@DisposableEffect onDispose {}
+        }
+
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        val wasFlagSet = activity.window.attributes.flags and flag == flag
+
+        if (enabled) {
+            activity.window.addFlags(flag)
+        }
+
+        onDispose {
+            if (!wasFlagSet) {
+                activity.window.clearFlags(flag)
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable
