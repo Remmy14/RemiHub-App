@@ -50,26 +50,33 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import kotlin.math.max
 
@@ -77,6 +84,21 @@ import kotlin.math.max
 fun WeightliftingScreen(viewModel: WeightliftingViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val displayPreferences = remember(context) { WeightliftingDisplayPreferences(context) }
+    val keepScreenOn by displayPreferences.keepScreenOn.collectAsState(initial = false)
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+
+    DisposableEffect(view) {
+        val originalKeepScreenOn = view.keepScreenOn
+        onDispose {
+            view.keepScreenOn = originalKeepScreenOn
+        }
+    }
+    SideEffect {
+        view.keepScreenOn = keepScreenOn
+    }
 
     LaunchedEffect(state.errorMessage) {
         state.errorMessage?.let { snackbarHostState.showSnackbar(it) }
@@ -106,6 +128,17 @@ fun WeightliftingScreen(viewModel: WeightliftingViewModel = viewModel()) {
                 text = "Weightlifting",
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            KeepScreenOnToggle(
+                checked = keepScreenOn,
+                onCheckedChange = { enabled ->
+                    scope.launch {
+                        displayPreferences.setKeepScreenOn(enabled)
+                    }
+                }
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -158,6 +191,28 @@ fun WeightliftingScreen(viewModel: WeightliftingViewModel = viewModel()) {
             mutationInProgress = state.mutationInProgress != null,
             onDismiss = { viewModel.editExercise(null) },
             onSave = viewModel::saveExercise
+        )
+    }
+}
+
+@Composable
+private fun KeepScreenOnToggle(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = "Keep screen on",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
         )
     }
 }
