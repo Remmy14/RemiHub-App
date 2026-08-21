@@ -10,6 +10,7 @@ import com.alex.remihub.autologin.AutoLoginService
 import com.alex.remihub.fieldwatch.FieldWatchService
 import com.alex.remihub.finance.FinanceService
 import com.alex.remihub.kidsinvesting.KidsInvestingService
+import com.alex.remihub.mead.MeadService
 import com.alex.remihub.notifications.NotificationService
 import com.alex.remihub.plex.PlexServerService
 import com.alex.remihub.poolmonitor.PoolMonitorService
@@ -65,4 +66,5 @@ object RetrofitClient {
     val kidsInvestingService: KidsInvestingService by lazy { retrofit.create(KidsInvestingService::class.java) }
     val spotifyService: RemiHubSpotifyService by lazy { retrofit.create(RemiHubSpotifyService::class.java) }
     val weightliftingService: WeightliftingService by lazy { retrofit.create(WeightliftingService::class.java) }
+    val meadService: MeadService by lazy { retrofit.create(MeadService::class.java) }
 }

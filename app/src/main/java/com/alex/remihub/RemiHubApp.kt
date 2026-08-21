@@ -41,6 +41,7 @@ import com.alex.remihub.finance.FinanceScreen
 import com.alex.remihub.rhstorage.RhStorageStatusScreen
 import com.alex.remihub.spotify.SpotifyReviewScreen
 import com.alex.remihub.weightlifting.WeightliftingScreen
+import com.alex.remihub.mead.MeadScreen
 
 // App Update
 import android.content.Context
@@ -77,11 +78,12 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
         ModuleConfig(Screen.RhStorage.route, "RH-Storage", R.drawable.rh_storage_icon, 10),
         ModuleConfig(Screen.KidsInvesting.route, "Kids Investing", R.drawable.kids_finance_icon, 11),
         ModuleConfig(Screen.Spotify.route, "Spotify", R.drawable.spotify_icon, 12),
-        ModuleConfig(Screen.Weightlifting.route, "Weightlifting", R.drawable.weightlifting_icon, 13)
+        ModuleConfig(Screen.Weightlifting.route, "Weightlifting", R.drawable.weightlifting_icon, 13),
+        ModuleConfig(Screen.Mead.route, "Mead", R.drawable.mead_icon, 14)
     )
 
     if (includeAgent) {
-        modules += ModuleConfig(Screen.Agent.route, "Agent", R.drawable.agent_icon, 14)
+        modules += ModuleConfig(Screen.Agent.route, "Agent", R.drawable.agent_icon, 15)
     }
 
     return modules
@@ -121,6 +123,7 @@ fun RemiHubApp(
         composable(Screen.KidsInvesting.route) { KidsInvestingScreen() }
         composable(Screen.Spotify.route) { SpotifyReviewScreen() }
         composable(Screen.Weightlifting.route) { WeightliftingScreen() }
+        composable(Screen.Mead.route) { MeadScreen() }
         if (isAdmin) {
             composable(Screen.Agent.route) { AgentScreen() }
         }
