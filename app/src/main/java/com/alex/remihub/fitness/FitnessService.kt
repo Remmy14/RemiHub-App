@@ -1,0 +1,36 @@
+package com.alex.remihub.fitness
+
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.Path
+import retrofit2.http.Query
+
+interface FitnessService {
+    @GET("fitness/today")
+    suspend fun todayWorkouts(
+        @Query("date") date: String
+    ): FitnessResponse<List<FitnessScheduledWorkout>>
+
+    @GET("fitness/scheduled-workouts")
+    suspend fun listScheduledWorkouts(
+        @Query("start_date") startDate: String,
+        @Query("end_date") endDate: String
+    ): FitnessResponse<List<FitnessScheduledWorkout>>
+
+    @GET("fitness/scheduled-workouts/{scheduled_workout_id}")
+    suspend fun getScheduledWorkout(
+        @Path("scheduled_workout_id") scheduledWorkoutId: String
+    ): FitnessResponse<FitnessScheduledWorkout>
+
+    @POST("fitness/scheduled-workouts/{scheduled_workout_id}/complete")
+    suspend fun completeScheduledWorkout(
+        @Path("scheduled_workout_id") scheduledWorkoutId: String,
+        @Body request: FitnessWorkoutCompleteRequest = FitnessWorkoutCompleteRequest()
+    ): FitnessResponse<FitnessScheduledWorkout>
+
+    @POST("fitness/scheduled-workouts/{scheduled_workout_id}/skip")
+    suspend fun skipScheduledWorkout(
+        @Path("scheduled_workout_id") scheduledWorkoutId: String
+    ): FitnessResponse<FitnessScheduledWorkout>
+}

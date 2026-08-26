@@ -210,6 +210,128 @@ class WeightliftingPresentationTest {
     }
 
     @Test
+    fun scheduledLiftingEntryRequestCarriesFitnessScheduledWorkoutId() {
+        val selection = WeightliftingCellSelection(
+            exercise = WeightliftingExercise(id = "bench", name = "Bench Press"),
+            day = WeightliftingDaySlot(slot = 3, label = "Friday", date = "2026-08-28"),
+            entry = null
+        )
+
+        val request = WeightliftingPresentation.buildEntryUpsertRequest(
+            selection = selection,
+            weekStart = "2026-08-24",
+            weight = BigDecimal("50"),
+            reps = 12,
+            sets = 3,
+            notes = " ",
+            completed = true,
+            fitnessScheduledWorkoutId = "scheduled-1",
+            fitnessScheduledWorkoutDate = "2026-08-28"
+        )
+
+        assertEquals("bench", request.exerciseId)
+        assertEquals("2026-08-28", request.workoutDate)
+        assertEquals("scheduled-1", request.fitnessScheduledWorkoutId)
+        assertNull(request.notes)
+        assertTrue(WeightliftingPresentation.isScheduledFitnessContext("scheduled-1"))
+
+        val savedState = WeightliftingUiState(
+            fitnessScheduledWorkoutId = "scheduled-1",
+            scheduledWorkoutCompleted = false
+        ).withEntrySaved()
+
+        assertFalse(savedState.scheduledWorkoutCompleted)
+    }
+
+    @Test
+    fun unscheduledLiftingEntryRequestDoesNotRequireFitnessId() {
+        val selection = WeightliftingCellSelection(
+            exercise = WeightliftingExercise(id = "bench", name = "Bench Press"),
+            day = WeightliftingDaySlot(slot = 1, label = "Day 1"),
+            entry = null
+        )
+
+        val request = WeightliftingPresentation.buildEntryUpsertRequest(
+            selection = selection,
+            weekStart = "2026-08-24",
+            weight = BigDecimal("50"),
+            reps = 12,
+            sets = 3,
+            notes = "Done",
+            completed = true,
+            fitnessScheduledWorkoutId = null,
+            fitnessScheduledWorkoutDate = null
+        )
+
+        assertNull(request.fitnessScheduledWorkoutId)
+        assertFalse(WeightliftingPresentation.isScheduledFitnessContext(null))
+        assertFalse(request.fitnessScheduledWorkoutId != null)
+    }
+
+    @Test
+    fun scheduledLiftingEntryRequestOmitsFitnessIdForAnotherDayOrWeek() {
+        val matchingExercise = WeightliftingExercise(id = "bench", name = "Bench Press")
+        val anotherDaySelection = WeightliftingCellSelection(
+            exercise = matchingExercise,
+            day = WeightliftingDaySlot(slot = 2, label = "Wednesday", date = "2026-08-27"),
+            entry = null
+        )
+        val anotherWeekSelection = WeightliftingCellSelection(
+            exercise = matchingExercise,
+            day = WeightliftingDaySlot(slot = 3, label = "Friday", date = "2026-09-04"),
+            entry = null
+        )
+
+        val anotherDayRequest = WeightliftingPresentation.buildEntryUpsertRequest(
+            selection = anotherDaySelection,
+            weekStart = "2026-08-24",
+            weight = BigDecimal("50"),
+            reps = 12,
+            sets = 3,
+            notes = null,
+            completed = true,
+            fitnessScheduledWorkoutId = "scheduled-1",
+            fitnessScheduledWorkoutDate = "2026-08-28"
+        )
+        val anotherWeekRequest = WeightliftingPresentation.buildEntryUpsertRequest(
+            selection = anotherWeekSelection,
+            weekStart = "2026-08-31",
+            weight = BigDecimal("50"),
+            reps = 12,
+            sets = 3,
+            notes = null,
+            completed = true,
+            fitnessScheduledWorkoutId = "scheduled-1",
+            fitnessScheduledWorkoutDate = "2026-08-28"
+        )
+
+        assertNull(anotherDayRequest.fitnessScheduledWorkoutId)
+        assertNull(anotherWeekRequest.fitnessScheduledWorkoutId)
+        assertNull(
+            WeightliftingPresentation.scheduledLinkageForWorkoutDate(
+                fitnessScheduledWorkoutId = "scheduled-1",
+                fitnessScheduledWorkoutDate = "2026-08-28",
+                workoutDate = "2026-08-27"
+            )
+        )
+    }
+
+    @Test
+    fun explicitScheduledFitnessCompletionEmitsNavigationSignalOnlyAfterSuccess() {
+        val scheduledState = WeightliftingUiState(
+            fitnessScheduledWorkoutId = "scheduled-1",
+            scheduledWorkoutCompleted = false
+        )
+
+        val completedState = scheduledState.withScheduledFitnessWorkoutCompleted()
+        val failedCompletionState = scheduledState.copy(errorMessage = "Fitness request failed")
+
+        assertTrue(completedState.scheduledWorkoutCompleted)
+        assertEquals("Workout completed.", completedState.successMessage)
+        assertFalse(failedCompletionState.scheduledWorkoutCompleted)
+    }
+
+    @Test
     fun gridRefreshResultDoesNotRestartCompletedEntryMutation() {
         val settings = WeightliftingSettings(
             weightUnit = "lb",

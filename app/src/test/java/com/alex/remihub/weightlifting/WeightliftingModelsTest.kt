@@ -64,7 +64,28 @@ class WeightliftingModelsTest {
 
         assertTrue(json.contains("\"exercise_id\""))
         assertTrue(json.contains("\"workout_day_slot\""))
+        assertTrue(!json.contains("\"fitness_scheduled_workout_id\""))
         assertTrue(json.contains("47.5"))
+    }
+
+    @Test
+    fun scheduledFitnessLinkageIsSerializedOnlyWhenSupplied() {
+        val request = WeightliftingEntryUpsertRequest(
+            exerciseId = "22222222-2222-4222-8222-222222222222",
+            weekStart = "2026-08-24",
+            workoutDaySlot = 1,
+            workoutDate = "2026-08-26",
+            weight = BigDecimal("47.5"),
+            reps = 12,
+            sets = 3,
+            notes = null,
+            completed = true,
+            fitnessScheduledWorkoutId = "33333333-3333-4333-8333-333333333333"
+        )
+        val json = gson.toJson(request)
+
+        assertTrue(json.contains("\"fitness_scheduled_workout_id\""))
+        assertTrue(json.contains("33333333-3333-4333-8333-333333333333"))
     }
 
     @Test

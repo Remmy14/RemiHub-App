@@ -94,6 +94,8 @@ data class WeightliftingEntry(
     val sets: Int? = null,
     val notes: String? = null,
     val completed: Boolean = true,
+    @SerializedName("fitness_scheduled_workout_id")
+    val fitnessScheduledWorkoutId: String? = null,
     @SerializedName("created_at")
     val createdAt: String? = null,
     @SerializedName("updated_at")
@@ -171,7 +173,9 @@ data class WeightliftingEntryUpsertRequest(
     val reps: Int,
     val sets: Int? = null,
     val notes: String? = null,
-    val completed: Boolean = true
+    val completed: Boolean = true,
+    @SerializedName("fitness_scheduled_workout_id")
+    val fitnessScheduledWorkoutId: String? = null
 )
 
 data class WeightliftingEntryUpdateRequest(
@@ -181,7 +185,9 @@ data class WeightliftingEntryUpdateRequest(
     val reps: Int? = null,
     val sets: Int? = null,
     val notes: String? = null,
-    val completed: Boolean? = null
+    val completed: Boolean? = null,
+    @SerializedName("fitness_scheduled_workout_id")
+    val fitnessScheduledWorkoutId: String? = null
 )
 
 data class WeightliftingEntryClearRequest(
@@ -215,7 +221,9 @@ data class WeightliftingHistoryPoint(
     val weight: BigDecimal = BigDecimal.ZERO,
     val reps: Int = 0,
     val sets: Int? = null,
-    val completed: Boolean = true
+    val completed: Boolean = true,
+    @SerializedName("fitness_scheduled_workout_id")
+    val fitnessScheduledWorkoutId: String? = null
 )
 
 data class WeightliftingHistoryEntry(
@@ -233,6 +241,8 @@ data class WeightliftingHistoryEntry(
     val sets: Int? = null,
     val notes: String? = null,
     val completed: Boolean = true,
+    @SerializedName("fitness_scheduled_workout_id")
+    val fitnessScheduledWorkoutId: String? = null,
     @SerializedName("recommendation_after")
     val recommendationAfter: WeightliftingRecommendation? = null
 )

@@ -136,6 +136,49 @@ object WeightliftingPresentation {
         return exercise.entries[day.slot.toString()]
     }
 
+    fun buildEntryUpsertRequest(
+        selection: WeightliftingCellSelection,
+        weekStart: String,
+        weight: BigDecimal,
+        reps: Int,
+        sets: Int?,
+        notes: String?,
+        completed: Boolean,
+        fitnessScheduledWorkoutId: String?,
+        fitnessScheduledWorkoutDate: String? = null
+    ): WeightliftingEntryUpsertRequest {
+        val workoutDate = dateForSlot(weekStart, selection.day)
+        return WeightliftingEntryUpsertRequest(
+            exerciseId = selection.exercise.id,
+            weekStart = weekStart,
+            workoutDaySlot = selection.day.slot,
+            workoutDate = workoutDate,
+            weight = weight,
+            reps = reps,
+            sets = sets,
+            notes = notes?.takeIf { it.isNotBlank() },
+            completed = completed,
+            fitnessScheduledWorkoutId = scheduledLinkageForWorkoutDate(
+                fitnessScheduledWorkoutId = fitnessScheduledWorkoutId,
+                fitnessScheduledWorkoutDate = fitnessScheduledWorkoutDate,
+                workoutDate = workoutDate
+            )
+        )
+    }
+
+    fun scheduledLinkageForWorkoutDate(
+        fitnessScheduledWorkoutId: String?,
+        fitnessScheduledWorkoutDate: String?,
+        workoutDate: String?
+    ): String? {
+        return fitnessScheduledWorkoutId
+            ?.takeIf { it.isNotBlank() && workoutDate == fitnessScheduledWorkoutDate }
+    }
+
+    fun isScheduledFitnessContext(fitnessScheduledWorkoutId: String?): Boolean {
+        return !fitnessScheduledWorkoutId.isNullOrBlank()
+    }
+
     fun sameExerciseRowsAcrossColumns(grid: WeightliftingWeeklyGrid): Boolean {
         if (!hasExactlyThreeDays(grid)) return false
         return grid.exercises.all { exercise ->
@@ -195,6 +238,7 @@ object WeightliftingMutationKeys {
     fun restore(exerciseId: String): String = mutationKey("restore", exerciseId, 0)
 
     const val Settings = "settings"
+    const val FitnessComplete = "fitness:complete"
 
     private fun mutationKey(prefix: String, id: String, slot: Int): String {
         return "$prefix:$id:$slot"

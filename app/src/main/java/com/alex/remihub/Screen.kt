@@ -1,5 +1,8 @@
 package com.alex.remihub
 
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
 sealed class Screen(val route: String) {
     object Main : Screen("main")
 
@@ -16,7 +19,21 @@ sealed class Screen(val route: String) {
     object RhStorage : Screen("rh_storage")
     object KidsInvesting : Screen("kids_investing")
     object Spotify : Screen("spotify")
-    object Weightlifting : Screen("weightlifting")
+    object Fitness : Screen("fitness")
+    object Weightlifting : Screen("weightlifting") {
+        const val FitnessScheduledWorkoutIdArg = "fitness_scheduled_workout_id"
+        const val ScheduledDateArg = "scheduled_date"
+        const val RouteWithArgs =
+            "weightlifting?$FitnessScheduledWorkoutIdArg={$FitnessScheduledWorkoutIdArg}&$ScheduledDateArg={$ScheduledDateArg}"
+
+        fun scheduledRoute(fitnessScheduledWorkoutId: String, scheduledDate: String): String {
+            return "weightlifting?$FitnessScheduledWorkoutIdArg=${routeEncode(fitnessScheduledWorkoutId)}&$ScheduledDateArg=${routeEncode(scheduledDate)}"
+        }
+
+        private fun routeEncode(value: String): String {
+            return URLEncoder.encode(value, StandardCharsets.UTF_8.toString())
+        }
+    }
     object Mead : Screen("mead")
     object Agent : Screen("agent")
 

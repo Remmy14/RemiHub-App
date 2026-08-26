@@ -83,7 +83,12 @@ import java.math.BigDecimal
 import kotlin.math.max
 
 @Composable
-fun WeightliftingScreen(viewModel: WeightliftingViewModel = viewModel()) {
+fun WeightliftingScreen(
+    viewModel: WeightliftingViewModel = viewModel(),
+    fitnessScheduledWorkoutId: String? = null,
+    scheduledDate: String? = null,
+    onScheduledWorkoutCompleted: (() -> Unit)? = null
+) {
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -92,11 +97,21 @@ fun WeightliftingScreen(viewModel: WeightliftingViewModel = viewModel()) {
     val scope = rememberCoroutineScope()
     KeepScreenOnEffect(keepScreenOn)
 
+    LaunchedEffect(fitnessScheduledWorkoutId, scheduledDate) {
+        viewModel.configureFitnessScheduledWorkout(fitnessScheduledWorkoutId, scheduledDate)
+    }
+
     LaunchedEffect(state.errorMessage) {
         state.errorMessage?.let { snackbarHostState.showSnackbar(it) }
     }
     LaunchedEffect(state.successMessage) {
         state.successMessage?.let { snackbarHostState.showSnackbar(it) }
+    }
+    LaunchedEffect(state.scheduledWorkoutCompleted) {
+        if (state.scheduledWorkoutCompleted) {
+            viewModel.consumeScheduledWorkoutCompleted()
+            onScheduledWorkoutCompleted?.invoke()
+        }
     }
 
     Scaffold(
@@ -121,6 +136,23 @@ fun WeightliftingScreen(viewModel: WeightliftingViewModel = viewModel()) {
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold
             )
+
+            if (WeightliftingPresentation.isScheduledFitnessContext(state.fitnessScheduledWorkoutId)) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = viewModel::completeScheduledFitnessWorkout,
+                    enabled = state.mutationInProgress == null,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (state.mutationInProgress == WeightliftingMutationKeys.FitnessComplete) {
+                            "Finishing"
+                        } else {
+                            "Finish Workout"
+                        }
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 

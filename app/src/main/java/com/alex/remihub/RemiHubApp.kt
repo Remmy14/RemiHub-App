@@ -19,9 +19,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -38,6 +40,7 @@ import com.alex.remihub.speedtest.SpeedTestScreen
 import com.alex.remihub.autographs.AddAutographScreen
 import com.alex.remihub.weather.WeatherScreen
 import com.alex.remihub.finance.FinanceScreen
+import com.alex.remihub.fitness.FitnessScreen
 import com.alex.remihub.rhstorage.RhStorageStatusScreen
 import com.alex.remihub.spotify.SpotifyReviewScreen
 import com.alex.remihub.weightlifting.WeightliftingScreen
@@ -58,6 +61,8 @@ import com.alex.remihub.settings.AboutScreen
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 import android.content.pm.PackageInfo
 import android.os.Build
@@ -78,12 +83,13 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
         ModuleConfig(Screen.RhStorage.route, "RH-Storage", R.drawable.rh_storage_icon, 10),
         ModuleConfig(Screen.KidsInvesting.route, "Kids Investing", R.drawable.kids_finance_icon, 11),
         ModuleConfig(Screen.Spotify.route, "Spotify", R.drawable.spotify_icon, 12),
-        ModuleConfig(Screen.Weightlifting.route, "Weightlifting", R.drawable.weightlifting_icon, 13),
-        ModuleConfig(Screen.Mead.route, "Mead", R.drawable.mead_icon, 14)
+        ModuleConfig(Screen.Fitness.route, "Fitness", R.drawable.fitness_icon, 13),
+        ModuleConfig(Screen.Weightlifting.route, "Weightlifting", R.drawable.weightlifting_icon, 14),
+        ModuleConfig(Screen.Mead.route, "Mead", R.drawable.mead_icon, 15)
     )
 
     if (includeAgent) {
-        modules += ModuleConfig(Screen.Agent.route, "Agent", R.drawable.agent_icon, 15)
+        modules += ModuleConfig(Screen.Agent.route, "Agent", R.drawable.agent_icon, 16)
     }
 
     return modules
@@ -102,6 +108,7 @@ fun RemiHubApp(
     val defaultModules = remember(isAdmin) {
         defaultRemiHubModules(includeAgent = isAdmin)
     }
+    var fitnessRefreshToken by remember { mutableStateOf(0) }
 
     NavHost(navController = navController, startDestination = Screen.Main.route) {
         composable(Screen.Main.route) {
@@ -122,7 +129,41 @@ fun RemiHubApp(
         composable(Screen.RhStorage.route) { RhStorageStatusScreen() }
         composable(Screen.KidsInvesting.route) { KidsInvestingScreen() }
         composable(Screen.Spotify.route) { SpotifyReviewScreen() }
+        composable(Screen.Fitness.route) {
+            FitnessScreen(
+                refreshToken = fitnessRefreshToken,
+                onStartScheduledLifting = { scheduledWorkoutId, scheduledDate ->
+                    navController.navigate(Screen.Weightlifting.scheduledRoute(scheduledWorkoutId, scheduledDate))
+                }
+            )
+        }
         composable(Screen.Weightlifting.route) { WeightliftingScreen() }
+        composable(
+            route = Screen.Weightlifting.RouteWithArgs,
+            arguments = listOf(
+                navArgument(Screen.Weightlifting.FitnessScheduledWorkoutIdArg) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument(Screen.Weightlifting.ScheduledDateArg) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) { backStackEntry ->
+            WeightliftingScreen(
+                fitnessScheduledWorkoutId = backStackEntry.arguments
+                    ?.getString(Screen.Weightlifting.FitnessScheduledWorkoutIdArg),
+                scheduledDate = backStackEntry.arguments
+                    ?.getString(Screen.Weightlifting.ScheduledDateArg),
+                onScheduledWorkoutCompleted = {
+                    fitnessRefreshToken += 1
+                    navController.popBackStack(Screen.Fitness.route, inclusive = false)
+                }
+            )
+        }
         composable(Screen.Mead.route) { MeadScreen() }
         if (isAdmin) {
             composable(Screen.Agent.route) { AgentScreen() }

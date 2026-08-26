@@ -35,6 +35,9 @@ data class WeightliftingUiState(
     val isInitialLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val mutationInProgress: String? = null,
+    val fitnessScheduledWorkoutId: String? = null,
+    val fitnessScheduledWorkoutDate: String? = null,
+    val scheduledWorkoutCompleted: Boolean = false,
     val entryDialogErrorMessage: String? = null,
     val errorMessage: String? = null,
     val successMessage: String? = null
@@ -101,6 +104,30 @@ class WeightliftingViewModel(
         setWeek(WeightliftingPresentation.normalizeWeekStart(LocalDate.now()))
     }
 
+    fun configureFitnessScheduledWorkout(
+        fitnessScheduledWorkoutId: String?,
+        scheduledDate: String?
+    ) {
+        if (fitnessScheduledWorkoutId.isNullOrBlank()) return
+        val parsedDate = scheduledDate?.let {
+            runCatching { LocalDate.parse(it) }.getOrNull()
+        }
+        val scheduledWeek = parsedDate?.let { WeightliftingPresentation.normalizeWeekStart(it) }
+        _uiState.value = _uiState.value.copy(
+            fitnessScheduledWorkoutId = fitnessScheduledWorkoutId,
+            fitnessScheduledWorkoutDate = scheduledDate,
+            scheduledWorkoutCompleted = false,
+            selectedWeekStart = scheduledWeek ?: _uiState.value.selectedWeekStart
+        )
+        if (scheduledWeek != null) {
+            refresh(initial = false)
+        }
+    }
+
+    fun consumeScheduledWorkoutCompleted() {
+        _uiState.value = _uiState.value.copy(scheduledWorkoutCompleted = false)
+    }
+
     private fun setWeek(weekStart: LocalDate) {
         _uiState.value = _uiState.value.copy(selectedWeekStart = weekStart)
         refresh(initial = false)
@@ -149,25 +176,31 @@ class WeightliftingViewModel(
         val weekStart = _uiState.value.selectedWeekStart.toString()
         val key = WeightliftingMutationKeys.entrySave(selection.exercise.id, selection.day.slot)
         mutate(key) {
+            val fitnessScheduledWorkoutId = _uiState.value.fitnessScheduledWorkoutId
+            val fitnessScheduledWorkoutDate = _uiState.value.fitnessScheduledWorkoutDate
             repository.upsertEntry(
-                WeightliftingEntryUpsertRequest(
-                    exerciseId = selection.exercise.id,
+                WeightliftingPresentation.buildEntryUpsertRequest(
+                    selection = selection,
                     weekStart = weekStart,
-                    workoutDaySlot = selection.day.slot,
-                    workoutDate = WeightliftingPresentation.dateForSlot(weekStart, selection.day),
                     weight = weight,
                     reps = reps,
                     sets = sets,
-                    notes = notes?.takeIf { it.isNotBlank() },
-                    completed = completed
+                    notes = notes,
+                    completed = completed,
+                    fitnessScheduledWorkoutId = fitnessScheduledWorkoutId,
+                    fitnessScheduledWorkoutDate = fitnessScheduledWorkoutDate
                 )
             )
-            _uiState.value = _uiState.value.copy(
-                selectedCell = null,
-                entryDialogErrorMessage = null,
-                successMessage = "Workout entry saved."
-            )
+            _uiState.value = _uiState.value.withEntrySaved()
             refreshGridSilentlyAsync()
+        }
+    }
+
+    fun completeScheduledFitnessWorkout() {
+        val scheduledWorkoutId = _uiState.value.fitnessScheduledWorkoutId ?: return
+        mutate(WeightliftingMutationKeys.FitnessComplete) {
+            repository.completeFitnessScheduledWorkout(scheduledWorkoutId)
+            _uiState.value = _uiState.value.withScheduledFitnessWorkoutCompleted()
         }
     }
 
@@ -396,4 +429,20 @@ internal fun WeightliftingUiState.withArchivedExercises(
     archivedExercises: List<WeightliftingExercise>
 ): WeightliftingUiState {
     return copy(archivedExercises = archivedExercises)
+}
+
+internal fun WeightliftingUiState.withEntrySaved(): WeightliftingUiState {
+    return copy(
+        selectedCell = null,
+        entryDialogErrorMessage = null,
+        scheduledWorkoutCompleted = false,
+        successMessage = "Workout entry saved."
+    )
+}
+
+internal fun WeightliftingUiState.withScheduledFitnessWorkoutCompleted(): WeightliftingUiState {
+    return copy(
+        scheduledWorkoutCompleted = true,
+        successMessage = "Workout completed."
+    )
 }

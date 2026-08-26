@@ -1,6 +1,8 @@
 package com.alex.remihub.weightlifting
 
 import com.alex.remihub.common.RetrofitClient
+import com.alex.remihub.fitness.FitnessScheduledWorkout
+import com.alex.remihub.fitness.FitnessWorkoutCompleteRequest
 import com.google.gson.Gson
 import retrofit2.HttpException
 import java.io.IOException
@@ -19,6 +21,7 @@ interface WeightliftingDataSource {
     suspend fun restoreExercise(exerciseId: String): WeightliftingExercise
     suspend fun getWeeklyGrid(weekStart: String): WeightliftingWeeklyGrid
     suspend fun upsertEntry(request: WeightliftingEntryUpsertRequest): WeightliftingEntry
+    suspend fun completeFitnessScheduledWorkout(scheduledWorkoutId: String): FitnessScheduledWorkout
     suspend fun clearEntry(request: WeightliftingEntryClearRequest): WeightliftingClearResult
     suspend fun getExerciseHistory(exerciseId: String): WeightliftingExerciseHistory
     fun userMessage(throwable: Throwable): String
@@ -67,6 +70,13 @@ class WeightliftingRepository(
 
     override suspend fun upsertEntry(request: WeightliftingEntryUpsertRequest): WeightliftingEntry {
         return service.upsertEntry(request).data
+    }
+
+    override suspend fun completeFitnessScheduledWorkout(scheduledWorkoutId: String): FitnessScheduledWorkout {
+        return RetrofitClient.fitnessService.completeScheduledWorkout(
+            scheduledWorkoutId,
+            FitnessWorkoutCompleteRequest()
+        ).data
     }
 
     override suspend fun clearEntry(request: WeightliftingEntryClearRequest): WeightliftingClearResult {
