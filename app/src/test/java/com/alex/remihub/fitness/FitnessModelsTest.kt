@@ -7,7 +7,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.Query
 import java.math.BigDecimal
 
 class FitnessModelsTest {
@@ -76,6 +78,43 @@ class FitnessModelsTest {
     }
 
     @Test
+    fun historicalEffortsUsesBackendGetPathAndLimitQuery() {
+        val method = FitnessService::class.java.methods.single {
+            it.name == "getHistoricalEfforts"
+        }
+        val get = requireNotNull(method.getAnnotation(GET::class.java))
+        val queryNames = method.parameterAnnotations
+            .flatMap { annotations -> annotations.filterIsInstance<Query>() }
+            .map { it.value }
+
+        assertEquals("fitness/scheduled-workouts/{scheduled_workout_id}/historical-efforts", get.value)
+        assertEquals(listOf("limit"), queryNames)
+    }
+
+    @Test
+    fun historicalEffortsResponseParsesGenericMetricsAndValues() {
+        val response = gson.fromJson(historicalEffortsJson, HistoricalResponse::class.java)
+        val data = response.data
+        val metrics = data.metrics.associateBy { it.key }
+
+        assertTrue(response.success)
+        assertEquals("template", data.workout.workoutTemplateId)
+        assertEquals(FitnessWorkoutTypes.Running, data.workout.workoutType)
+        assertEquals("C25K W3", data.workout.workoutName)
+        assertEquals(BigDecimal("2.0"), data.workout.plannedDistanceMiles)
+        assertEquals(17, data.totalEfforts)
+        assertEquals("Pace", metrics["pace_seconds_per_mile"]!!.label)
+        assertEquals("PACE_PER_MILE", metrics["pace_seconds_per_mile"]!!.format)
+        assertEquals(true, metrics["pace_seconds_per_mile"]!!.lowerIsBetter)
+        assertNull(metrics["average_hr"]!!.lowerIsBetter)
+        assertEquals("scheduled-3", data.efforts[0].scheduledWorkoutId)
+        assertEquals(BigDecimal("883.5"), data.efforts[0].values["pace_seconds_per_mile"])
+        assertEquals(BigDecimal("149"), data.efforts[0].values["average_hr"])
+        assertNull(data.efforts[1].values["average_hr"])
+        assertFalse(data.efforts[0].values.containsKey("pace"))
+    }
+
+    @Test
     fun garminCompletedResponseParsesWorkoutAndRunningResultFields() {
         val response = gson.fromJson(garminCompletedJson, FitnessGarminResponse::class.java)
         val data = response.data
@@ -129,6 +168,11 @@ class FitnessModelsTest {
     private data class FitnessGarminResponse(
         val success: Boolean,
         val data: FitnessGarminCompletionResponse
+    )
+
+    private data class HistoricalResponse(
+        val success: Boolean,
+        val data: HistoricalEffortsData
     )
 
     private val todayJson = """
@@ -214,6 +258,55 @@ class FitnessModelsTest {
                 "steps": 4210
               }
             }
+          }
+        }
+    """.trimIndent()
+
+    private val historicalEffortsJson = """
+        {
+          "success": true,
+          "data": {
+            "workout": {
+              "workout_template_id": "template",
+              "workout_type": "RUNNING",
+              "workout_name": "C25K W3",
+              "planned_distance_miles": 2.0
+            },
+            "total_efforts": 17,
+            "metrics": [
+              {
+                "key": "pace_seconds_per_mile",
+                "label": "Pace",
+                "format": "PACE_PER_MILE",
+                "lower_is_better": true
+              },
+              {
+                "key": "average_hr",
+                "label": "Avg HR",
+                "format": "BPM",
+                "lower_is_better": null
+              }
+            ],
+            "efforts": [
+              {
+                "scheduled_workout_id": "scheduled-3",
+                "scheduled_date": "2026-08-29",
+                "status": "COMPLETED",
+                "values": {
+                  "pace_seconds_per_mile": 883.5,
+                  "average_hr": 149
+                }
+              },
+              {
+                "scheduled_workout_id": "scheduled-2",
+                "scheduled_date": "2026-08-27",
+                "status": "COMPLETED",
+                "values": {
+                  "pace_seconds_per_mile": 893.2,
+                  "average_hr": null
+                }
+              }
+            ]
           }
         }
     """.trimIndent()

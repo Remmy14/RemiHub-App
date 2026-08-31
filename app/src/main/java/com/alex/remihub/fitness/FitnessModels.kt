@@ -164,3 +164,39 @@ data class FitnessGarminActivitySelectionRequest(
     @SerializedName("activity_id")
     val activityId: String
 )
+
+data class HistoricalEffortsData(
+    val workout: HistoricalWorkoutSummary = HistoricalWorkoutSummary(),
+    @SerializedName("total_efforts")
+    val totalEfforts: Int = 0,
+    val metrics: List<HistoricalMetricDefinition> = emptyList(),
+    val efforts: List<HistoricalEffort> = emptyList()
+)
+
+data class HistoricalWorkoutSummary(
+    @SerializedName("workout_template_id")
+    val workoutTemplateId: String = "",
+    @SerializedName("workout_type")
+    val workoutType: String = "",
+    @SerializedName("workout_name")
+    val workoutName: String = "",
+    @SerializedName("planned_distance_miles")
+    val plannedDistanceMiles: BigDecimal? = null
+)
+
+data class HistoricalMetricDefinition(
+    val key: String = "",
+    val label: String = "",
+    val format: String = "",
+    @SerializedName("lower_is_better")
+    val lowerIsBetter: Boolean? = null
+)
+
+data class HistoricalEffort(
+    @SerializedName("scheduled_workout_id")
+    val scheduledWorkoutId: String = "",
+    @SerializedName("scheduled_date")
+    val scheduledDate: String = "",
+    val status: String = "",
+    val values: Map<String, BigDecimal?> = emptyMap()
+)

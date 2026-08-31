@@ -9,6 +9,7 @@ interface FitnessDataSource {
     suspend fun todayWorkouts(date: String): List<FitnessScheduledWorkout>
     suspend fun listScheduledWorkouts(startDate: String, endDate: String): List<FitnessScheduledWorkout>
     suspend fun getScheduledWorkout(scheduledWorkoutId: String): FitnessScheduledWorkout
+    suspend fun getHistoricalEfforts(scheduledWorkoutId: String, limit: String): HistoricalEffortsData
     suspend fun completeScheduledWorkout(
         scheduledWorkoutId: String,
         request: FitnessWorkoutCompleteRequest = FitnessWorkoutCompleteRequest()
@@ -38,6 +39,13 @@ class FitnessRepository(
 
     override suspend fun getScheduledWorkout(scheduledWorkoutId: String): FitnessScheduledWorkout {
         return service.getScheduledWorkout(scheduledWorkoutId).data
+    }
+
+    override suspend fun getHistoricalEfforts(
+        scheduledWorkoutId: String,
+        limit: String
+    ): HistoricalEffortsData {
+        return service.getHistoricalEfforts(scheduledWorkoutId, limit).data
     }
 
     override suspend fun completeScheduledWorkout(

@@ -23,6 +23,12 @@ interface FitnessService {
         @Path("scheduled_workout_id") scheduledWorkoutId: String
     ): FitnessResponse<FitnessScheduledWorkout>
 
+    @GET("fitness/scheduled-workouts/{scheduled_workout_id}/historical-efforts")
+    suspend fun getHistoricalEfforts(
+        @Path("scheduled_workout_id") scheduledWorkoutId: String,
+        @Query("limit") limit: String
+    ): FitnessResponse<HistoricalEffortsData>
+
     @POST("fitness/scheduled-workouts/{scheduled_workout_id}/complete")
     suspend fun completeScheduledWorkout(
         @Path("scheduled_workout_id") scheduledWorkoutId: String,

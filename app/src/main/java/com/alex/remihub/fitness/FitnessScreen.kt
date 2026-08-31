@@ -1,7 +1,10 @@
 package com.alex.remihub.fitness
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,9 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -46,12 +51,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.alex.remihub.weightlifting.WeightliftingScreen
+import java.math.BigDecimal
+import kotlin.math.max
 
 @Composable
 fun FitnessScreen(
@@ -61,6 +70,9 @@ fun FitnessScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    BackHandler(enabled = state.historicalEfforts != null) {
+        viewModel.closeHistoricalEfforts()
+    }
 
     LaunchedEffect(refreshToken) {
         if (refreshToken > 0) {
@@ -141,6 +153,11 @@ fun FitnessScreen(
                     onRefresh = { viewModel.refresh() },
                     onSelectWorkout = viewModel::selectRunningWorkout,
                     onStartRunning = viewModel::openRunningCompletion,
+                    onOpenHistoricalEfforts = viewModel::openHistoricalEfforts,
+                    onCloseHistoricalEfforts = viewModel::closeHistoricalEfforts,
+                    onHistoricalLimitSelected = viewModel::selectHistoricalEffortsLimit,
+                    onHistoricalMetricSelected = viewModel::selectHistoricalMetric,
+                    onHistoricalRetry = viewModel::retryHistoricalEfforts,
                     onSkip = viewModel::confirmSkip
                 )
             }
@@ -320,8 +337,24 @@ private fun RunningContent(
     onRefresh: () -> Unit,
     onSelectWorkout: (FitnessScheduledWorkout) -> Unit,
     onStartRunning: (FitnessScheduledWorkout) -> Unit,
+    onOpenHistoricalEfforts: (FitnessScheduledWorkout) -> Unit,
+    onCloseHistoricalEfforts: () -> Unit,
+    onHistoricalLimitSelected: (HistoricalEffortsLimit) -> Unit,
+    onHistoricalMetricSelected: (String) -> Unit,
+    onHistoricalRetry: () -> Unit,
     onSkip: (FitnessScheduledWorkout) -> Unit
 ) {
+    state.historicalEfforts?.let { historical ->
+        HistoricalEffortsContent(
+            historical = historical,
+            onBack = onCloseHistoricalEfforts,
+            onLimitSelected = onHistoricalLimitSelected,
+            onMetricSelected = onHistoricalMetricSelected,
+            onRetry = onHistoricalRetry
+        )
+        return
+    }
+
     RunningWeekNavigation(
         state = state,
         onPreviousWeek = onPreviousWeek,
@@ -344,6 +377,7 @@ private fun RunningContent(
             state = state,
             onSelectWorkout = onSelectWorkout,
             onStartRunning = onStartRunning,
+            onOpenHistoricalEfforts = onOpenHistoricalEfforts,
             onSkip = onSkip
         )
     }
@@ -354,6 +388,7 @@ private fun RunningWorkoutList(
     state: FitnessUiState,
     onSelectWorkout: (FitnessScheduledWorkout) -> Unit,
     onStartRunning: (FitnessScheduledWorkout) -> Unit,
+    onOpenHistoricalEfforts: (FitnessScheduledWorkout) -> Unit,
     onSkip: (FitnessScheduledWorkout) -> Unit
 ) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -363,9 +398,11 @@ private fun RunningWorkoutList(
                 workout = workout,
                 mutationInProgress = state.mutationInProgress != null,
                 showCompletedRunningDetails = selected,
+                showHistoricalEffortsAction = true,
                 modifier = Modifier.clickable { onSelectWorkout(workout) },
                 onStartScheduledLifting = {},
                 onStartRunning = onStartRunning,
+                onOpenHistoricalEfforts = onOpenHistoricalEfforts,
                 onSkip = onSkip
             )
         }
@@ -386,6 +423,7 @@ private fun WorkoutList(
                 mutationInProgress = state.mutationInProgress != null,
                 onStartScheduledLifting = onStartScheduledLifting,
                 onStartRunning = onStartRunning,
+                onOpenHistoricalEfforts = {},
                 onSkip = onSkip
             )
         }
@@ -398,8 +436,10 @@ private fun ScheduledWorkoutCard(
     mutationInProgress: Boolean,
     modifier: Modifier = Modifier,
     showCompletedRunningDetails: Boolean = true,
+    showHistoricalEffortsAction: Boolean = false,
     onStartScheduledLifting: (FitnessScheduledWorkout) -> Unit,
     onStartRunning: (FitnessScheduledWorkout) -> Unit,
+    onOpenHistoricalEfforts: (FitnessScheduledWorkout) -> Unit,
     onSkip: (FitnessScheduledWorkout) -> Unit
 ) {
     val planned = FitnessPresentation.isPlanned(workout)
@@ -481,6 +521,303 @@ private fun ScheduledWorkoutCard(
                     ) {
                         Text("Skip")
                     }
+                }
+            } else if (
+                showHistoricalEffortsAction &&
+                HistoricalEffortsPresentation.canOpenHistoricalEffortsFromRunning(workout)
+            ) {
+                OutlinedButton(
+                    onClick = { onOpenHistoricalEfforts(workout) },
+                    enabled = !mutationInProgress
+                ) {
+                    Text("Historical Efforts")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoricalEffortsContent(
+    historical: HistoricalEffortsUiState,
+    onBack: () -> Unit,
+    onLimitSelected: (HistoricalEffortsLimit) -> Unit,
+    onMetricSelected: (String) -> Unit,
+    onRetry: () -> Unit
+) {
+    val data = historical.data
+    val selectedMetric = data?.let {
+        HistoricalEffortsPresentation.selectedMetricFor(it, historical.selectedMetricKey)
+    }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back to Running")
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Historical Efforts",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = data?.workout?.workoutName
+                            ?.takeIf { it.isNotBlank() }
+                            ?: historical.referenceWorkoutName.takeIf { it.isNotBlank() }
+                            ?: "Workout",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+            }
+        }
+        if (historical.isInitialLoading && data == null) {
+            item { LoadingState("Loading Historical Efforts") }
+            return@LazyColumn
+        }
+        if (historical.errorMessage != null && data == null) {
+            item {
+                RetryState(
+                    message = "Unable to load Historical Efforts.",
+                    onRetry = onRetry
+                )
+            }
+            return@LazyColumn
+        }
+        data?.let { loaded ->
+            item {
+                Text(
+                    text = HistoricalEffortsPresentation.effortCountLabel(loaded.totalEfforts),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f)
+                )
+            }
+            item {
+                HistoricalRangeSelector(
+                    selectedLimit = historical.limit,
+                    refreshing = historical.isRefreshing,
+                    onLimitSelected = onLimitSelected
+                )
+            }
+            if (selectedMetric != null) {
+                item {
+                    HistoricalMetricSelector(
+                        metrics = loaded.metrics,
+                        selectedMetricKey = selectedMetric.key,
+                        onMetricSelected = onMetricSelected
+                    )
+                }
+                item {
+                    HistoricalSummary(
+                        summaries = HistoricalEffortsPresentation.summaries(loaded, selectedMetric)
+                    )
+                }
+                item {
+                    HistoricalTrendChart(
+                        data = HistoricalEffortsPresentation.chartData(
+                            loaded.efforts,
+                            selectedMetric.key
+                        ),
+                        metricFormat = selectedMetric.format
+                    )
+                }
+                items(
+                    HistoricalEffortsPresentation.effortListItems(
+                        effortsNewestFirst = loaded.efforts,
+                        metrics = loaded.metrics,
+                        selectedMetric = selectedMetric
+                    ),
+                    key = { it.scheduledWorkoutId }
+                ) { item ->
+                    HistoricalEffortRow(item)
+                }
+            } else {
+                item { EmptyState("No historical metrics available.") }
+            }
+            historical.errorMessage?.let {
+                item {
+                    Text(
+                        text = it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoricalRangeSelector(
+    selectedLimit: HistoricalEffortsLimit,
+    refreshing: Boolean,
+    onLimitSelected: (HistoricalEffortsLimit) -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HistoricalEffortsPresentation.limits().forEach { limit ->
+            FilterChip(
+                selected = selectedLimit == limit,
+                onClick = { onLimitSelected(limit) },
+                enabled = !refreshing,
+                label = { Text(limit.label) }
+            )
+        }
+        if (refreshing) {
+            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun HistoricalMetricSelector(
+    metrics: List<HistoricalMetricDefinition>,
+    selectedMetricKey: String,
+    onMetricSelected: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        metrics.forEach { metric ->
+            FilterChip(
+                selected = metric.key == selectedMetricKey,
+                onClick = { onMetricSelected(metric.key) },
+                label = { Text(metric.label.ifBlank { metric.key }) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoricalSummary(summaries: List<HistoricalSummaryItem>) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        summaries.forEach { item ->
+            Card(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(item.label, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        item.value,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoricalTrendChart(data: HistoricalChartData, metricFormat: String) {
+    val validPoints = data.points.filter { it.value != null }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Trend", style = MaterialTheme.typography.titleMedium)
+            if (validPoints.isEmpty()) {
+                Text("No values for this metric.")
+                return@Column
+            }
+            val lineColor = MaterialTheme.colorScheme.primary
+            val pointColor = MaterialTheme.colorScheme.primary
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(190.dp)
+            ) {
+                val decimalValues = validPoints.map { requireNotNull(it.value) }
+                val values = decimalValues.map { it.toFloat() }
+                val minDecimal = decimalValues.minOrNull() ?: BigDecimal.ZERO
+                val maxDecimal = decimalValues.maxOrNull() ?: BigDecimal.ZERO
+                val minValue = minDecimal.toFloat()
+                val maxValue = maxDecimal.toFloat()
+                val range = max(1f, maxValue - minValue)
+                val left = 44.dp.toPx()
+                val right = size.width - 12.dp.toPx()
+                val top = 12.dp.toPx()
+                val bottom = size.height - 34.dp.toPx()
+                val chartWidth = right - left
+                val chartHeight = bottom - top
+                val gridColor = Color.LightGray
+                repeat(4) { index ->
+                    val y = top + (index / 3f) * chartHeight
+                    drawLine(gridColor, Offset(left, y), Offset(right, y), strokeWidth = 1.dp.toPx())
+                }
+                fun offsetFor(point: HistoricalChartPoint): Offset {
+                    val value = requireNotNull(point.value).toFloat()
+                    val x = if (data.points.size <= 1) {
+                        left + chartWidth / 2f
+                    } else {
+                        left + (point.effortIndex.toFloat() / data.points.lastIndex.toFloat()) * chartWidth
+                    }
+                    val y = bottom - ((value - minValue) / range) * chartHeight
+                    return Offset(x, y)
+                }
+                data.segments.forEach { segment ->
+                    val offsets = segment.points.map(::offsetFor)
+                    offsets.zipWithNext().forEach { (start, end) ->
+                        drawLine(lineColor, start, end, strokeWidth = 3.dp.toPx())
+                    }
+                    offsets.forEach { point ->
+                        drawCircle(pointColor, radius = 4.dp.toPx(), center = point)
+                    }
+                }
+                val paint = android.graphics.Paint().apply {
+                    color = android.graphics.Color.DKGRAY
+                    textSize = 11.dp.toPx()
+                    isAntiAlias = true
+                }
+                drawContext.canvas.nativeCanvas.drawText(
+                    HistoricalEffortsPresentation.formatMetricValue(maxDecimal, metricFormat),
+                    0f,
+                    top + 8.dp.toPx(),
+                    paint
+                )
+                drawContext.canvas.nativeCanvas.drawText(
+                    HistoricalEffortsPresentation.formatMetricValue(minDecimal, metricFormat),
+                    0f,
+                    bottom,
+                    paint
+                )
+                data.points.firstOrNull()?.let {
+                    drawContext.canvas.nativeCanvas.drawText(it.dateLabel, left, size.height - 4.dp.toPx(), paint)
+                }
+                data.points.lastOrNull()?.let {
+                    drawContext.canvas.nativeCanvas.drawText(it.dateLabel, right - 44.dp.toPx(), size.height - 4.dp.toPx(), paint)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoricalEffortRow(item: HistoricalEffortListItem) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = item.dateLabel,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.width(64.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.primaryValue,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (item.secondaryMetrics.isNotEmpty()) {
+                    Text(
+                        text = item.secondaryMetrics.joinToString(" - "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                    )
                 }
             }
         }

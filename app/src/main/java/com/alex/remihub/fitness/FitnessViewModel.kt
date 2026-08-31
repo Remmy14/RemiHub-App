@@ -27,6 +27,7 @@ data class FitnessUiState(
     val runningWorkout: FitnessScheduledWorkout? = null,
     val garminCompletion: FitnessGarminCompletionUiState? = null,
     val skipWorkout: FitnessScheduledWorkout? = null,
+    val historicalEfforts: HistoricalEffortsUiState? = null,
     val runningDialogErrorMessage: String? = null,
     val runningErrorMessage: String? = null,
     val errorMessage: String? = null,
@@ -58,8 +59,10 @@ class FitnessViewModel(
     private val mutationGate = FitnessMutationGate()
     private var loadJob: Job? = null
     private var runningLoadJob: Job? = null
+    private var historicalLoadJob: Job? = null
     private var loadGeneration: Int = 0
     private var runningLoadGeneration: Int = 0
+    private var historicalLoadGeneration: Int = 0
 
     init {
         refresh(initial = true)
@@ -74,6 +77,7 @@ class FitnessViewModel(
     }
 
     fun selectActivityTab(tab: FitnessActivityTab) {
+        closeHistoricalEfforts()
         _uiState.value = _uiState.value.copy(
             selectedActivityTab = tab,
             runningErrorMessage = null,
@@ -128,6 +132,58 @@ class FitnessViewModel(
             runningErrorMessage = null,
             errorMessage = null,
             successMessage = null
+        )
+    }
+
+    fun openHistoricalEfforts(workout: FitnessScheduledWorkout) {
+        _uiState.value = _uiState.value.withHistoricalEffortsLoading(
+            referenceScheduledWorkoutId = workout.id,
+            limit = HistoricalEffortsLimit.Five,
+            initial = true,
+            referenceWorkoutName = workout.workoutName
+        )
+        loadHistoricalEfforts(workout.id, workout.workoutName, HistoricalEffortsLimit.Five, initial = true)
+    }
+
+    fun closeHistoricalEfforts() {
+        historicalLoadJob?.cancel()
+        historicalLoadGeneration += 1
+        _uiState.value = _uiState.value.copy(historicalEfforts = null)
+    }
+
+    fun retryHistoricalEfforts() {
+        val historical = _uiState.value.historicalEfforts ?: return
+        loadHistoricalEfforts(
+            scheduledWorkoutId = historical.referenceScheduledWorkoutId,
+            workoutName = historical.referenceWorkoutName,
+            limit = historical.limit,
+            initial = historical.data == null
+        )
+    }
+
+    fun selectHistoricalEffortsLimit(limit: HistoricalEffortsLimit) {
+        val historical = _uiState.value.historicalEfforts ?: return
+        if (historical.limit == limit && !historical.isRefreshing && !historical.isInitialLoading) return
+        _uiState.value = _uiState.value.withHistoricalEffortsLoading(
+            referenceScheduledWorkoutId = historical.referenceScheduledWorkoutId,
+            limit = limit,
+            initial = historical.data == null,
+            referenceWorkoutName = historical.referenceWorkoutName
+        )
+        loadHistoricalEfforts(
+            historical.referenceScheduledWorkoutId,
+            historical.referenceWorkoutName,
+            limit,
+            initial = historical.data == null
+        )
+    }
+
+    fun selectHistoricalMetric(metricKey: String) {
+        val historical = _uiState.value.historicalEfforts ?: return
+        val data = historical.data ?: return
+        if (data.metrics.none { it.key == metricKey }) return
+        _uiState.value = _uiState.value.copy(
+            historicalEfforts = historical.copy(selectedMetricKey = metricKey)
         )
     }
 
@@ -317,6 +373,42 @@ class FitnessViewModel(
                 successMessage = "Workout skipped."
             )
             refreshAuthoritativeBestEffort()
+        }
+    }
+
+    private fun loadHistoricalEfforts(
+        scheduledWorkoutId: String,
+        workoutName: String,
+        limit: HistoricalEffortsLimit,
+        initial: Boolean
+    ) {
+        historicalLoadJob?.cancel()
+        val generation = ++historicalLoadGeneration
+        historicalLoadJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.withHistoricalEffortsLoading(
+                referenceScheduledWorkoutId = scheduledWorkoutId,
+                limit = limit,
+                initial = initial,
+                referenceWorkoutName = workoutName
+            )
+            try {
+                val data = repository.getHistoricalEfforts(scheduledWorkoutId, limit.queryValue)
+                _uiState.value = _uiState.value.withHistoricalEffortsLoadSuccessIfCurrent(
+                    referenceScheduledWorkoutId = scheduledWorkoutId,
+                    limit = limit,
+                    data = data,
+                    responseGeneration = generation,
+                    currentGeneration = historicalLoadGeneration
+                )
+            } catch (throwable: Throwable) {
+                _uiState.value = _uiState.value.withHistoricalEffortsLoadErrorIfCurrent(
+                    referenceScheduledWorkoutId = scheduledWorkoutId,
+                    limit = limit,
+                    message = repository.userMessage(throwable),
+                    responseGeneration = generation,
+                    currentGeneration = historicalLoadGeneration
+                )
+            }
         }
     }
 
@@ -619,6 +711,92 @@ fun FitnessUiState.withRunningRangeLoadErrorIfCurrent(
 ): FitnessUiState {
     if (responseGeneration != currentGeneration) return this
     return withRunningRangeLoadError(weekStart, message)
+}
+
+fun FitnessUiState.withHistoricalEffortsLoading(
+    referenceScheduledWorkoutId: String,
+    limit: HistoricalEffortsLimit,
+    initial: Boolean,
+    referenceWorkoutName: String = ""
+): FitnessUiState {
+    val current = historicalEfforts
+    val sameReference = current?.referenceScheduledWorkoutId == referenceScheduledWorkoutId
+    return copy(
+        historicalEfforts = HistoricalEffortsUiState(
+            referenceScheduledWorkoutId = referenceScheduledWorkoutId,
+            referenceWorkoutName = referenceWorkoutName,
+            limit = limit,
+            data = current?.data.takeIf { sameReference },
+            selectedMetricKey = current?.selectedMetricKey.takeIf { sameReference },
+            isInitialLoading = initial,
+            isRefreshing = !initial,
+            errorMessage = null
+        ),
+        selectedRunningWorkoutId = referenceScheduledWorkoutId,
+        runningErrorMessage = null,
+        errorMessage = null,
+        successMessage = null
+    )
+}
+
+fun FitnessUiState.withHistoricalEffortsLoadSuccess(
+    referenceScheduledWorkoutId: String,
+    limit: HistoricalEffortsLimit,
+    data: HistoricalEffortsData
+): FitnessUiState {
+    val current = historicalEfforts ?: return this
+    if (current.referenceScheduledWorkoutId != referenceScheduledWorkoutId || current.limit != limit) return this
+    val selectedMetric = HistoricalEffortsPresentation.selectedMetricFor(
+        data = data,
+        currentSelectedKey = current.selectedMetricKey
+    )
+    return copy(
+        historicalEfforts = current.copy(
+            data = data,
+            selectedMetricKey = selectedMetric?.key,
+            isInitialLoading = false,
+            isRefreshing = false,
+            errorMessage = null
+        )
+    )
+}
+
+fun FitnessUiState.withHistoricalEffortsLoadSuccessIfCurrent(
+    referenceScheduledWorkoutId: String,
+    limit: HistoricalEffortsLimit,
+    data: HistoricalEffortsData,
+    responseGeneration: Int,
+    currentGeneration: Int
+): FitnessUiState {
+    if (responseGeneration != currentGeneration) return this
+    return withHistoricalEffortsLoadSuccess(referenceScheduledWorkoutId, limit, data)
+}
+
+fun FitnessUiState.withHistoricalEffortsLoadError(
+    referenceScheduledWorkoutId: String,
+    limit: HistoricalEffortsLimit,
+    message: String
+): FitnessUiState {
+    val current = historicalEfforts ?: return this
+    if (current.referenceScheduledWorkoutId != referenceScheduledWorkoutId || current.limit != limit) return this
+    return copy(
+        historicalEfforts = current.copy(
+            isInitialLoading = false,
+            isRefreshing = false,
+            errorMessage = message
+        )
+    )
+}
+
+fun FitnessUiState.withHistoricalEffortsLoadErrorIfCurrent(
+    referenceScheduledWorkoutId: String,
+    limit: HistoricalEffortsLimit,
+    message: String,
+    responseGeneration: Int,
+    currentGeneration: Int
+): FitnessUiState {
+    if (responseGeneration != currentGeneration) return this
+    return withHistoricalEffortsLoadError(referenceScheduledWorkoutId, limit, message)
 }
 
 fun FitnessUiState.withScheduledLiftingHandoff(workout: FitnessScheduledWorkout): FitnessUiState {
