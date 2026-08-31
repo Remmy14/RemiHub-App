@@ -19,7 +19,7 @@ class DefaultRemiHubModulesTest {
         assertNotNull(finance)
         assertNotNull(kidsInvesting)
         assertNotNull(fitness)
-        assertNotNull(weightlifting)
+        assertNull(weightlifting)
         assertNotNull(mead)
         assertEquals("Finance", finance!!.title)
         assertEquals(9, finance.defaultOrder)
@@ -30,9 +30,6 @@ class DefaultRemiHubModulesTest {
         assertEquals("Fitness", fitness!!.title)
         assertEquals(13, fitness.defaultOrder)
         assertEquals(R.drawable.fitness_icon, fitness.imageRes)
-        assertEquals("Weightlifting", weightlifting!!.title)
-        assertEquals(14, weightlifting.defaultOrder)
-        assertEquals(R.drawable.weightlifting_icon, weightlifting.imageRes)
         assertEquals("Mead", mead!!.title)
         assertEquals(15, mead.defaultOrder)
         assertEquals(R.drawable.mead_icon, mead.imageRes)
@@ -40,16 +37,16 @@ class DefaultRemiHubModulesTest {
     }
 
     @Test
-    fun fitnessWeightliftingAndMeadAreAvailableToAuthenticatedNonAdminUsers() {
+    fun fitnessAndMeadAreAvailableToAuthenticatedNonAdminUsers() {
         val standardModules = defaultRemiHubModules(includeAgent = false)
         val adminModules = defaultRemiHubModules(includeAgent = true)
 
         assertNotNull(standardModules.firstOrNull { it.route == Screen.Fitness.route })
-        assertNotNull(standardModules.firstOrNull { it.route == Screen.Weightlifting.route })
         assertNotNull(standardModules.firstOrNull { it.route == Screen.Mead.route })
+        assertNull(standardModules.firstOrNull { it.route == Screen.Weightlifting.route })
         assertNotNull(adminModules.firstOrNull { it.route == Screen.Fitness.route })
-        assertNotNull(adminModules.firstOrNull { it.route == Screen.Weightlifting.route })
         assertNotNull(adminModules.firstOrNull { it.route == Screen.Mead.route })
+        assertNull(adminModules.firstOrNull { it.route == Screen.Weightlifting.route })
         assertNull(standardModules.firstOrNull { it.route == Screen.Agent.route })
     }
 

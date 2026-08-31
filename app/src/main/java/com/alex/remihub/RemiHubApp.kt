@@ -84,7 +84,6 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
         ModuleConfig(Screen.KidsInvesting.route, "Kids Investing", R.drawable.kids_finance_icon, 11),
         ModuleConfig(Screen.Spotify.route, "Spotify", R.drawable.spotify_icon, 12),
         ModuleConfig(Screen.Fitness.route, "Fitness", R.drawable.fitness_icon, 13),
-        ModuleConfig(Screen.Weightlifting.route, "Weightlifting", R.drawable.weightlifting_icon, 14),
         ModuleConfig(Screen.Mead.route, "Mead", R.drawable.mead_icon, 15)
     )
 
@@ -131,10 +130,7 @@ fun RemiHubApp(
         composable(Screen.Spotify.route) { SpotifyReviewScreen() }
         composable(Screen.Fitness.route) {
             FitnessScreen(
-                refreshToken = fitnessRefreshToken,
-                onStartScheduledLifting = { scheduledWorkoutId, scheduledDate ->
-                    navController.navigate(Screen.Weightlifting.scheduledRoute(scheduledWorkoutId, scheduledDate))
-                }
+                refreshToken = fitnessRefreshToken
             )
         }
         composable(Screen.Weightlifting.route) { WeightliftingScreen() }

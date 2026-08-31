@@ -21,6 +21,35 @@ class FitnessPresentationTest {
     }
 
     @Test
+    fun fitnessActivityTabsExposeOnlyV1Destinations() {
+        assertEquals(
+            listOf(
+                FitnessActivityTab.Today,
+                FitnessActivityTab.Weightlifting,
+                FitnessActivityTab.Running
+            ),
+            FitnessPresentation.activityTabs()
+        )
+        assertEquals("Today", FitnessActivityTab.Today.label)
+        assertEquals("Weightlifting", FitnessActivityTab.Weightlifting.label)
+        assertEquals("Running", FitnessActivityTab.Running.label)
+        assertEquals(3, FitnessPresentation.activityTabs().size)
+        assertEquals(FitnessActivityTab.Today, initialFitnessState(LocalDate.of(2026, 8, 26)).selectedActivityTab)
+    }
+
+    @Test
+    fun weekNavigationUsesMondayAnchoredVisibleRange() {
+        val selected = LocalDate.of(2026, 8, 26)
+        val weekStart = FitnessPresentation.weekStart(selected)
+
+        assertEquals(LocalDate.of(2026, 8, 24), weekStart)
+        assertEquals(LocalDate.of(2026, 8, 30), FitnessPresentation.weekEnd(weekStart))
+        assertEquals(LocalDate.of(2026, 8, 17), FitnessPresentation.previousWeek(weekStart))
+        assertEquals(LocalDate.of(2026, 8, 31), FitnessPresentation.nextWeek(weekStart))
+        assertEquals("Aug 24 - Aug 30", FitnessPresentation.weekRangeLabel(weekStart))
+    }
+
+    @Test
     fun changingDateClearsPriorDayWorkoutsWhileLoading() {
         val plannedRun = workout(type = FitnessWorkoutTypes.Running, status = FitnessScheduledWorkoutStatuses.Planned)
         val state = FitnessUiState(
@@ -91,6 +120,111 @@ class FitnessPresentationTest {
     }
 
     @Test
+    fun runningFilterIncludesRunningAndPreservesStatuses() {
+        val plannedRun = workout(
+            id = "run-planned",
+            type = FitnessWorkoutTypes.Running,
+            status = FitnessScheduledWorkoutStatuses.Planned
+        )
+        val completedRun = workout(
+            id = "run-completed",
+            type = FitnessWorkoutTypes.Running,
+            status = FitnessScheduledWorkoutStatuses.Completed
+        )
+        val skippedRun = workout(
+            id = "run-skipped",
+            type = FitnessWorkoutTypes.Running,
+            status = FitnessScheduledWorkoutStatuses.Skipped
+        )
+        val rescheduledRun = workout(
+            id = "run-rescheduled",
+            type = FitnessWorkoutTypes.Running,
+            status = FitnessScheduledWorkoutStatuses.Rescheduled
+        )
+        val lift = workout(
+            id = "lift-planned",
+            type = FitnessWorkoutTypes.Lifting,
+            status = FitnessScheduledWorkoutStatuses.Planned
+        )
+
+        val running = FitnessPresentation.runningWorkoutsOnly(
+            listOf(plannedRun, completedRun, skippedRun, rescheduledRun, lift)
+        )
+
+        assertEquals(listOf("run-planned", "run-completed", "run-skipped", "run-rescheduled"), running.map { it.id })
+        assertEquals(
+            listOf(
+                FitnessScheduledWorkoutStatuses.Planned,
+                FitnessScheduledWorkoutStatuses.Completed,
+                FitnessScheduledWorkoutStatuses.Skipped,
+                FitnessScheduledWorkoutStatuses.Rescheduled
+            ),
+            running.map { it.status }
+        )
+    }
+
+    @Test
+    fun runningRangeLoadUsesGenerationGuardAndFiltersToRunning() {
+        val weekA = LocalDate.of(2026, 8, 24)
+        val weekB = LocalDate.of(2026, 8, 31)
+        val runA = workout(id = "run-a", type = FitnessWorkoutTypes.Running, status = FitnessScheduledWorkoutStatuses.Planned)
+        val runB = workout(id = "run-b", type = FitnessWorkoutTypes.Running, status = FitnessScheduledWorkoutStatuses.Completed)
+        val lift = workout(id = "lift", type = FitnessWorkoutTypes.Lifting, status = FitnessScheduledWorkoutStatuses.Planned)
+
+        val requestedA = initialFitnessState(LocalDate.of(2026, 8, 26))
+            .withRunningRangeLoading(weekA, initial = true)
+        val requestedB = requestedA.withRunningRangeLoading(weekB, initial = false)
+        val bCompletedFirst = requestedB.withRunningRangeLoadSuccessIfCurrent(
+            weekStart = weekB,
+            loadedWorkouts = listOf(runB, lift),
+            responseGeneration = 2,
+            currentGeneration = 2
+        )
+        val ignoredA = bCompletedFirst.withRunningRangeLoadSuccessIfCurrent(
+            weekStart = weekA,
+            loadedWorkouts = listOf(runA),
+            responseGeneration = 1,
+            currentGeneration = 2
+        )
+
+        assertEquals(weekB, ignoredA.runningWeekStart)
+        assertEquals(listOf(runB), ignoredA.runningWorkouts)
+        assertTrue(ignoredA.runningRangeLoaded)
+    }
+
+    @Test
+    fun activityTabSelectionIsIndependentFromMutationState() {
+        val mutating = FitnessUiState(
+            selectedActivityTab = FitnessActivityTab.Today,
+            isInitialLoading = false,
+            mutationInProgress = FitnessMutationKeys.runningComplete("run-1")
+        )
+
+        val switched = mutating.copy(selectedActivityTab = FitnessActivityTab.Running)
+
+        assertEquals(FitnessActivityTab.Running, switched.selectedActivityTab)
+        assertFalse(FitnessPresentation.canStartMutation(switched))
+    }
+
+    @Test
+    fun scheduledLiftingHandoffCarriesExactIdAndDateThenClearsToToday() {
+        val launched = FitnessUiState().withScheduledLiftingHandoff(
+            workout(
+                id = "scheduled-lift-1",
+                type = FitnessWorkoutTypes.Lifting,
+                status = FitnessScheduledWorkoutStatuses.Planned,
+                scheduledDate = "2026-08-26"
+            )
+        )
+        val completed = launched.withScheduledLiftingHandoffCompleted()
+
+        assertEquals("scheduled-lift-1", launched.scheduledLiftingContext!!.scheduledWorkoutId)
+        assertEquals("2026-08-26", launched.scheduledLiftingContext!!.scheduledDate)
+        assertEquals(FitnessActivityTab.Today, completed.selectedActivityTab)
+        assertNull(completed.scheduledLiftingContext)
+    }
+
+    @Test
     fun onlyPlannedRunningAndLiftingAreExecutable() {
         val plannedRun = workout(type = FitnessWorkoutTypes.Running, status = FitnessScheduledWorkoutStatuses.Planned)
         val plannedLift = workout(type = FitnessWorkoutTypes.Lifting, status = FitnessScheduledWorkoutStatuses.Planned)
@@ -144,6 +278,26 @@ class FitnessPresentationTest {
 
         assertEquals(FitnessScheduledWorkoutStatuses.Completed, reconciled.workouts.single().status)
         assertEquals(BigDecimal("5.1"), reconciled.workouts.single().runningResult!!.completedDistanceMiles)
+    }
+
+    @Test
+    fun authoritativeMutationResultAlsoReconcilesRunningRangeWorkout() {
+        val plannedRun = workout(
+            id = "run-1",
+            type = FitnessWorkoutTypes.Running,
+            status = FitnessScheduledWorkoutStatuses.Planned
+        )
+        val completedRun = plannedRun.copy(status = FitnessScheduledWorkoutStatuses.Completed)
+        val state = FitnessUiState(
+            runningWorkouts = listOf(plannedRun),
+            selectedRunningWorkoutId = plannedRun.id,
+            runningRangeLoaded = true
+        )
+
+        val reconciled = state.withReconciledWorkout(completedRun)
+
+        assertEquals(FitnessScheduledWorkoutStatuses.Completed, reconciled.runningWorkouts.single().status)
+        assertEquals(plannedRun.id, reconciled.selectedRunningWorkoutId)
     }
 
     @Test

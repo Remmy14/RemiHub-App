@@ -7,15 +7,45 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val dayLabelFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
+private val monthDayLabelFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 private val metersPerMile = BigDecimal("1609.344")
 private val metersPerSecondToMilesPerHour = BigDecimal("2.2369362920544")
 
+enum class FitnessActivityTab(val label: String) {
+    Today("Today"),
+    Weightlifting("Weightlifting"),
+    Running("Running")
+}
+
+data class FitnessScheduledLiftingContext(
+    val scheduledWorkoutId: String,
+    val scheduledDate: String
+)
+
 object FitnessPresentation {
+    fun activityTabs(): List<FitnessActivityTab> = listOf(
+        FitnessActivityTab.Today,
+        FitnessActivityTab.Weightlifting,
+        FitnessActivityTab.Running
+    )
+
     fun previousDay(date: LocalDate): LocalDate = date.minusDays(1)
 
     fun nextDay(date: LocalDate): LocalDate = date.plusDays(1)
 
     fun dateLabel(date: LocalDate): String = date.format(dayLabelFormatter)
+
+    fun weekStart(date: LocalDate): LocalDate = date.minusDays((date.dayOfWeek.value - 1).toLong())
+
+    fun weekEnd(weekStart: LocalDate): LocalDate = weekStart.plusDays(6)
+
+    fun previousWeek(weekStart: LocalDate): LocalDate = weekStart.minusWeeks(1)
+
+    fun nextWeek(weekStart: LocalDate): LocalDate = weekStart.plusWeeks(1)
+
+    fun weekRangeLabel(weekStart: LocalDate): String {
+        return "${weekStart.format(monthDayLabelFormatter)} - ${weekEnd(weekStart).format(monthDayLabelFormatter)}"
+    }
 
     fun isTodaySelected(selectedDate: LocalDate, today: LocalDate): Boolean = selectedDate == today
 
@@ -49,6 +79,10 @@ object FitnessPresentation {
             FitnessWorkoutTypes.Lifting -> "Lifting"
             else -> type.ifBlank { "Workout" }
         }
+    }
+
+    fun runningWorkoutsOnly(workouts: List<FitnessScheduledWorkout>): List<FitnessScheduledWorkout> {
+        return workouts.filter { it.type == FitnessWorkoutTypes.Running }
     }
 
     fun statusLabel(status: String): String {

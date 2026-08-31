@@ -11,15 +11,24 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 data class FitnessUiState(
+    val selectedActivityTab: FitnessActivityTab = FitnessActivityTab.Today,
     val selectedDate: LocalDate = LocalDate.now(),
     val workouts: List<FitnessScheduledWorkout> = emptyList(),
+    val runningWeekStart: LocalDate = FitnessPresentation.weekStart(selectedDate),
+    val runningWorkouts: List<FitnessScheduledWorkout> = emptyList(),
+    val selectedRunningWorkoutId: String? = null,
+    val runningRangeLoaded: Boolean = false,
     val isInitialLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isRunningInitialLoading: Boolean = false,
+    val isRunningRefreshing: Boolean = false,
     val mutationInProgress: String? = null,
+    val scheduledLiftingContext: FitnessScheduledLiftingContext? = null,
     val runningWorkout: FitnessScheduledWorkout? = null,
     val garminCompletion: FitnessGarminCompletionUiState? = null,
     val skipWorkout: FitnessScheduledWorkout? = null,
     val runningDialogErrorMessage: String? = null,
+    val runningErrorMessage: String? = null,
     val errorMessage: String? = null,
     val successMessage: String? = null
 )
@@ -48,14 +57,41 @@ class FitnessViewModel(
     val uiState: StateFlow<FitnessUiState> = _uiState.asStateFlow()
     private val mutationGate = FitnessMutationGate()
     private var loadJob: Job? = null
+    private var runningLoadJob: Job? = null
     private var loadGeneration: Int = 0
+    private var runningLoadGeneration: Int = 0
 
     init {
         refresh(initial = true)
     }
 
     fun refresh(initial: Boolean = false) {
-        loadDate(_uiState.value.selectedDate, initial)
+        if (_uiState.value.selectedActivityTab == FitnessActivityTab.Running) {
+            loadRunningWeek(_uiState.value.runningWeekStart, initial)
+        } else {
+            loadDate(_uiState.value.selectedDate, initial)
+        }
+    }
+
+    fun selectActivityTab(tab: FitnessActivityTab) {
+        _uiState.value = _uiState.value.copy(
+            selectedActivityTab = tab,
+            runningErrorMessage = null,
+            errorMessage = null,
+            successMessage = null
+        )
+        if (tab == FitnessActivityTab.Running && !_uiState.value.runningRangeLoaded) {
+            loadRunningWeek(_uiState.value.runningWeekStart, initial = true)
+        }
+    }
+
+    fun returnToTodayFromActivityTab() {
+        _uiState.value = _uiState.value.copy(
+            selectedActivityTab = FitnessActivityTab.Today,
+            errorMessage = null,
+            runningErrorMessage = null,
+            successMessage = null
+        )
     }
 
     fun previousDay() {
@@ -71,6 +107,28 @@ class FitnessViewModel(
     fun today() {
         if (_uiState.value.mutationInProgress != null) return
         loadDate(todayProvider(), initial = false)
+    }
+
+    fun previousRunningWeek() {
+        loadRunningWeek(FitnessPresentation.previousWeek(_uiState.value.runningWeekStart), initial = false)
+    }
+
+    fun nextRunningWeek() {
+        loadRunningWeek(FitnessPresentation.nextWeek(_uiState.value.runningWeekStart), initial = false)
+    }
+
+    fun currentRunningWeek() {
+        loadRunningWeek(FitnessPresentation.weekStart(todayProvider()), initial = false)
+    }
+
+    fun selectRunningWorkout(workout: FitnessScheduledWorkout) {
+        if (workout.type != FitnessWorkoutTypes.Running) return
+        _uiState.value = _uiState.value.copy(
+            selectedRunningWorkoutId = workout.id,
+            runningErrorMessage = null,
+            errorMessage = null,
+            successMessage = null
+        )
     }
 
     fun openRunningCompletion(workout: FitnessScheduledWorkout) {
@@ -164,10 +222,7 @@ class FitnessViewModel(
         }
     }
 
-    fun startScheduledLifting(
-        workout: FitnessScheduledWorkout,
-        onReady: (String, String) -> Unit
-    ) {
+    fun startScheduledLifting(workout: FitnessScheduledWorkout) {
         if (!FitnessPresentation.canStartMutation(_uiState.value)) return
         if (!FitnessPresentation.canExecute(workout) || workout.type != FitnessWorkoutTypes.Lifting) {
             return
@@ -191,8 +246,13 @@ class FitnessViewModel(
                 refreshAuthoritative()
                 return@mutate
             }
-            onReady(authoritative.id, authoritative.scheduledDate)
+            _uiState.value = _uiState.value.withScheduledLiftingHandoff(authoritative)
         }
+    }
+
+    fun completeScheduledLiftingHandoff() {
+        _uiState.value = _uiState.value.withScheduledLiftingHandoffCompleted()
+        refreshAuthoritativeAsync()
     }
 
     fun confirmSkip(workout: FitnessScheduledWorkout) {
@@ -284,10 +344,47 @@ class FitnessViewModel(
         }
     }
 
+    private fun loadRunningWeek(weekStart: LocalDate, initial: Boolean) {
+        runningLoadJob?.cancel()
+        val generation = ++runningLoadGeneration
+        runningLoadJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.withRunningRangeLoading(weekStart, initial)
+            try {
+                val workouts = repository.listScheduledWorkouts(
+                    startDate = weekStart.toString(),
+                    endDate = FitnessPresentation.weekEnd(weekStart).toString()
+                )
+                _uiState.value = _uiState.value.withRunningRangeLoadSuccessIfCurrent(
+                    weekStart = weekStart,
+                    loadedWorkouts = workouts,
+                    responseGeneration = generation,
+                    currentGeneration = runningLoadGeneration
+                )
+            } catch (throwable: Throwable) {
+                _uiState.value = _uiState.value.withRunningRangeLoadErrorIfCurrent(
+                    weekStart = weekStart,
+                    message = repository.userMessage(throwable),
+                    responseGeneration = generation,
+                    currentGeneration = runningLoadGeneration
+                )
+            }
+        }
+    }
+
     private suspend fun refreshAuthoritative() {
         val date = _uiState.value.selectedDate
         val workouts = repository.todayWorkouts(date.toString())
         _uiState.value = _uiState.value.withDateLoadSuccess(date, workouts)
+    }
+
+    private fun refreshAuthoritativeAsync() {
+        viewModelScope.launch {
+            try {
+                refreshAuthoritative()
+            } catch (throwable: Throwable) {
+                _uiState.value = _uiState.value.copy(errorMessage = repository.userMessage(throwable))
+            }
+        }
     }
 
     private suspend fun refreshAuthoritativeBestEffort() {
@@ -346,6 +443,8 @@ class FitnessViewModel(
         }
         loadJob?.cancel()
         loadGeneration += 1
+        runningLoadJob?.cancel()
+        runningLoadGeneration += 1
         _uiState.value = _uiState.value.copy(
             mutationInProgress = key,
             isInitialLoading = false,
@@ -459,11 +558,100 @@ fun FitnessUiState.withDateLoadErrorIfCurrent(
     return withDateLoadError(date, message)
 }
 
+fun FitnessUiState.withRunningRangeLoading(weekStart: LocalDate, initial: Boolean): FitnessUiState {
+    val rangeChanged = weekStart != runningWeekStart
+    return copy(
+        runningWeekStart = weekStart,
+        runningWorkouts = if (rangeChanged) emptyList() else runningWorkouts,
+        selectedRunningWorkoutId = if (rangeChanged) null else selectedRunningWorkoutId,
+        runningRangeLoaded = false,
+        isRunningInitialLoading = initial,
+        isRunningRefreshing = !initial,
+        runningErrorMessage = null
+    )
+}
+
+fun FitnessUiState.withRunningRangeLoadSuccess(
+    weekStart: LocalDate,
+    loadedWorkouts: List<FitnessScheduledWorkout>
+): FitnessUiState {
+    if (weekStart != runningWeekStart) return this
+    val runningOnly = FitnessPresentation.runningWorkoutsOnly(loadedWorkouts)
+    val selectedId = selectedRunningWorkoutId
+        ?.takeIf { id -> runningOnly.any { it.id == id } }
+    return copy(
+        runningWorkouts = runningOnly,
+        selectedRunningWorkoutId = selectedId,
+        runningRangeLoaded = true,
+        isRunningInitialLoading = false,
+        isRunningRefreshing = false,
+        runningErrorMessage = null
+    ).withValidatedDialogs()
+}
+
+fun FitnessUiState.withRunningRangeLoadSuccessIfCurrent(
+    weekStart: LocalDate,
+    loadedWorkouts: List<FitnessScheduledWorkout>,
+    responseGeneration: Int,
+    currentGeneration: Int
+): FitnessUiState {
+    if (responseGeneration != currentGeneration) return this
+    return withRunningRangeLoadSuccess(weekStart, loadedWorkouts)
+}
+
+fun FitnessUiState.withRunningRangeLoadError(weekStart: LocalDate, message: String): FitnessUiState {
+    if (weekStart != runningWeekStart) return this
+    return copy(
+        runningWorkouts = emptyList(),
+        selectedRunningWorkoutId = null,
+        runningRangeLoaded = true,
+        isRunningInitialLoading = false,
+        isRunningRefreshing = false,
+        runningErrorMessage = message
+    )
+}
+
+fun FitnessUiState.withRunningRangeLoadErrorIfCurrent(
+    weekStart: LocalDate,
+    message: String,
+    responseGeneration: Int,
+    currentGeneration: Int
+): FitnessUiState {
+    if (responseGeneration != currentGeneration) return this
+    return withRunningRangeLoadError(weekStart, message)
+}
+
+fun FitnessUiState.withScheduledLiftingHandoff(workout: FitnessScheduledWorkout): FitnessUiState {
+    return copy(
+        selectedActivityTab = FitnessActivityTab.Weightlifting,
+        scheduledLiftingContext = FitnessScheduledLiftingContext(
+            scheduledWorkoutId = workout.id,
+            scheduledDate = workout.scheduledDate
+        )
+    )
+}
+
+fun FitnessUiState.withScheduledLiftingHandoffCompleted(): FitnessUiState {
+    return copy(
+        selectedActivityTab = FitnessActivityTab.Today,
+        scheduledLiftingContext = null,
+        successMessage = null,
+        errorMessage = null
+    )
+}
+
 fun FitnessUiState.withReconciledWorkout(workout: FitnessScheduledWorkout): FitnessUiState {
     return copy(
         workouts = workouts.map { current ->
             if (current.id == workout.id) workout else current
-        }
+        },
+        runningWorkouts = runningWorkouts.map { current ->
+            if (current.id == workout.id) workout else current
+        },
+        selectedRunningWorkoutId = selectedRunningWorkoutId
+            ?.takeIf { selectedId ->
+                runningWorkouts.any { it.id == selectedId } || workout.id == selectedId
+            }
     ).withValidatedDialogs()
 }
 
@@ -541,22 +729,23 @@ fun FitnessUiState.withGarminCompleted(workout: FitnessScheduledWorkout): Fitnes
 }
 
 fun FitnessUiState.withValidatedDialogs(): FitnessUiState {
+    val knownWorkouts = (workouts + runningWorkouts).distinctBy { it.id }
     val runningStillPlanned = runningWorkout?.let { dialogWorkout ->
-        workouts.any {
+        knownWorkouts.any {
             it.id == dialogWorkout.id &&
                 it.status == FitnessScheduledWorkoutStatuses.Planned &&
                 it.type == FitnessWorkoutTypes.Running
         }
     } ?: true
     val garminStillPlanned = garminCompletion?.let { dialog ->
-        workouts.any {
+        knownWorkouts.any {
             it.id == dialog.scheduledWorkoutId &&
                 it.status == FitnessScheduledWorkoutStatuses.Planned &&
                 it.type == FitnessWorkoutTypes.Running
         }
     } ?: true
     val skipStillPlanned = skipWorkout?.let { dialogWorkout ->
-        workouts.any {
+        knownWorkouts.any {
             it.id == dialogWorkout.id &&
                 it.status == FitnessScheduledWorkoutStatuses.Planned
         }

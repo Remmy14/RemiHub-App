@@ -7,6 +7,7 @@ import java.io.IOException
 
 interface FitnessDataSource {
     suspend fun todayWorkouts(date: String): List<FitnessScheduledWorkout>
+    suspend fun listScheduledWorkouts(startDate: String, endDate: String): List<FitnessScheduledWorkout>
     suspend fun getScheduledWorkout(scheduledWorkoutId: String): FitnessScheduledWorkout
     suspend fun completeScheduledWorkout(
         scheduledWorkoutId: String,
@@ -29,6 +30,10 @@ class FitnessRepository(
 ) : FitnessDataSource {
     override suspend fun todayWorkouts(date: String): List<FitnessScheduledWorkout> {
         return service.todayWorkouts(date).data
+    }
+
+    override suspend fun listScheduledWorkouts(startDate: String, endDate: String): List<FitnessScheduledWorkout> {
+        return service.listScheduledWorkouts(startDate, endDate).data
     }
 
     override suspend fun getScheduledWorkout(scheduledWorkoutId: String): FitnessScheduledWorkout {

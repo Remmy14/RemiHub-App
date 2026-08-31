@@ -1,6 +1,7 @@
 package com.alex.remihub.fitness
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,12 +51,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.alex.remihub.weightlifting.WeightliftingScreen
 
 @Composable
 fun FitnessScreen(
     viewModel: FitnessViewModel = viewModel(),
     refreshToken: Int = 0,
-    onStartScheduledLifting: (String, String) -> Unit
+    onScheduledLiftingCompleted: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -85,33 +88,58 @@ fun FitnessScreen(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "What am I supposed to do today?",
+                text = when (state.selectedActivityTab) {
+                    FitnessActivityTab.Today -> "What am I supposed to do today?"
+                    FitnessActivityTab.Weightlifting -> "Strength training"
+                    FitnessActivityTab.Running -> "Running schedule and history"
+                },
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f)
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            DateNavigation(
-                state = state,
-                onPreviousDay = viewModel::previousDay,
-                onNextDay = viewModel::nextDay,
-                onToday = viewModel::today,
-                onRefresh = { viewModel.refresh() }
+            FitnessActivityTabs(
+                selectedTab = state.selectedActivityTab,
+                onTabSelected = viewModel::selectActivityTab
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            when {
-                state.isInitialLoading -> LoadingState()
-                state.isRefreshing && state.workouts.isEmpty() -> LoadingState()
-                state.errorMessage != null && state.workouts.isEmpty() -> RetryState(onRetry = { viewModel.refresh() })
-                state.workouts.isEmpty() -> EmptyState()
-                else -> WorkoutList(
+            when (state.selectedActivityTab) {
+                FitnessActivityTab.Today -> FitnessTodayContent(
                     state = state,
-                    onStartScheduledLifting = { workout ->
-                        viewModel.startScheduledLifting(workout, onStartScheduledLifting)
-                    },
+                    onPreviousDay = viewModel::previousDay,
+                    onNextDay = viewModel::nextDay,
+                    onToday = viewModel::today,
+                    onRefresh = { viewModel.refresh() },
+                    onStartScheduledLifting = viewModel::startScheduledLifting,
+                    onStartRunning = viewModel::openRunningCompletion,
+                    onSkip = viewModel::confirmSkip
+                )
+                FitnessActivityTab.Weightlifting -> {
+                    val scheduledContext = state.scheduledLiftingContext
+                    val onCompleted: (() -> Unit)? = if (scheduledContext != null) {
+                        {
+                            viewModel.completeScheduledLiftingHandoff()
+                            onScheduledLiftingCompleted()
+                        }
+                    } else {
+                        null
+                    }
+                    WeightliftingScreen(
+                        fitnessScheduledWorkoutId = scheduledContext?.scheduledWorkoutId,
+                        scheduledDate = scheduledContext?.scheduledDate,
+                        onScheduledWorkoutCompleted = onCompleted
+                    )
+                }
+                FitnessActivityTab.Running -> RunningContent(
+                    state = state,
+                    onPreviousWeek = viewModel::previousRunningWeek,
+                    onNextWeek = viewModel::nextRunningWeek,
+                    onCurrentWeek = viewModel::currentRunningWeek,
+                    onRefresh = { viewModel.refresh() },
+                    onSelectWorkout = viewModel::selectRunningWorkout,
                     onStartRunning = viewModel::openRunningCompletion,
                     onSkip = viewModel::confirmSkip
                 )
@@ -149,6 +177,60 @@ fun FitnessScreen(
             skipInProgress = state.isSkipInProgress(workout),
             onDismiss = viewModel::closeSkipConfirmation,
             onSkip = { viewModel.skip(workout) }
+        )
+    }
+}
+
+@Composable
+private fun FitnessActivityTabs(
+    selectedTab: FitnessActivityTab,
+    onTabSelected: (FitnessActivityTab) -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FitnessPresentation.activityTabs().forEach { tab ->
+            FilterChip(
+                selected = selectedTab == tab,
+                onClick = { onTabSelected(tab) },
+                label = { Text(tab.label) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FitnessTodayContent(
+    state: FitnessUiState,
+    onPreviousDay: () -> Unit,
+    onNextDay: () -> Unit,
+    onToday: () -> Unit,
+    onRefresh: () -> Unit,
+    onStartScheduledLifting: (FitnessScheduledWorkout) -> Unit,
+    onStartRunning: (FitnessScheduledWorkout) -> Unit,
+    onSkip: (FitnessScheduledWorkout) -> Unit
+) {
+    DateNavigation(
+        state = state,
+        onPreviousDay = onPreviousDay,
+        onNextDay = onNextDay,
+        onToday = onToday,
+        onRefresh = onRefresh
+    )
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    when {
+        state.isInitialLoading -> LoadingState("Loading Fitness")
+        state.isRefreshing && state.workouts.isEmpty() -> LoadingState("Loading Fitness")
+        state.errorMessage != null && state.workouts.isEmpty() -> RetryState(
+            message = "Unable to load Fitness.",
+            onRetry = onRefresh
+        )
+        state.workouts.isEmpty() -> EmptyState("No scheduled workouts for this day.")
+        else -> WorkoutList(
+            state = state,
+            onStartScheduledLifting = onStartScheduledLifting,
+            onStartRunning = onStartRunning,
+            onSkip = onSkip
         )
     }
 }
@@ -192,6 +274,105 @@ private fun DateNavigation(
 }
 
 @Composable
+private fun RunningWeekNavigation(
+    state: FitnessUiState,
+    onPreviousWeek: () -> Unit,
+    onNextWeek: () -> Unit,
+    onCurrentWeek: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    val enabled = !state.isRunningRefreshing && !state.isRunningInitialLoading
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        IconButton(onClick = onPreviousWeek, enabled = enabled) {
+            Icon(Icons.Default.ArrowBack, contentDescription = "Previous week")
+        }
+        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = FitnessPresentation.weekRangeLabel(state.runningWeekStart),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (state.runningWeekStart != FitnessPresentation.weekStart(java.time.LocalDate.now())) {
+                TextButton(onClick = onCurrentWeek, enabled = enabled) {
+                    Text("This Week")
+                }
+            }
+        }
+        IconButton(onClick = onNextWeek, enabled = enabled) {
+            Icon(Icons.Default.ArrowForward, contentDescription = "Next week")
+        }
+        IconButton(onClick = onRefresh, enabled = enabled) {
+            Icon(Icons.Default.Refresh, contentDescription = "Refresh Running")
+        }
+    }
+}
+
+@Composable
+private fun RunningContent(
+    state: FitnessUiState,
+    onPreviousWeek: () -> Unit,
+    onNextWeek: () -> Unit,
+    onCurrentWeek: () -> Unit,
+    onRefresh: () -> Unit,
+    onSelectWorkout: (FitnessScheduledWorkout) -> Unit,
+    onStartRunning: (FitnessScheduledWorkout) -> Unit,
+    onSkip: (FitnessScheduledWorkout) -> Unit
+) {
+    RunningWeekNavigation(
+        state = state,
+        onPreviousWeek = onPreviousWeek,
+        onNextWeek = onNextWeek,
+        onCurrentWeek = onCurrentWeek,
+        onRefresh = onRefresh
+    )
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    when {
+        state.isRunningInitialLoading -> LoadingState("Loading Running")
+        state.isRunningRefreshing && state.runningWorkouts.isEmpty() -> LoadingState("Loading Running")
+        state.runningErrorMessage != null && state.runningWorkouts.isEmpty() -> RetryState(
+            message = "Unable to load Running.",
+            onRetry = onRefresh
+        )
+        state.runningWorkouts.isEmpty() -> EmptyState("No running workouts for this week.")
+        else -> RunningWorkoutList(
+            state = state,
+            onSelectWorkout = onSelectWorkout,
+            onStartRunning = onStartRunning,
+            onSkip = onSkip
+        )
+    }
+}
+
+@Composable
+private fun RunningWorkoutList(
+    state: FitnessUiState,
+    onSelectWorkout: (FitnessScheduledWorkout) -> Unit,
+    onStartRunning: (FitnessScheduledWorkout) -> Unit,
+    onSkip: (FitnessScheduledWorkout) -> Unit
+) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(state.runningWorkouts, key = { it.id }) { workout ->
+            val selected = state.selectedRunningWorkoutId == workout.id
+            ScheduledWorkoutCard(
+                workout = workout,
+                mutationInProgress = state.mutationInProgress != null,
+                showCompletedRunningDetails = selected,
+                modifier = Modifier.clickable { onSelectWorkout(workout) },
+                onStartScheduledLifting = {},
+                onStartRunning = onStartRunning,
+                onSkip = onSkip
+            )
+        }
+    }
+}
+
+@Composable
 private fun WorkoutList(
     state: FitnessUiState,
     onStartScheduledLifting: (FitnessScheduledWorkout) -> Unit,
@@ -215,6 +396,8 @@ private fun WorkoutList(
 private fun ScheduledWorkoutCard(
     workout: FitnessScheduledWorkout,
     mutationInProgress: Boolean,
+    modifier: Modifier = Modifier,
+    showCompletedRunningDetails: Boolean = true,
     onStartScheduledLifting: (FitnessScheduledWorkout) -> Unit,
     onStartRunning: (FitnessScheduledWorkout) -> Unit,
     onSkip: (FitnessScheduledWorkout) -> Unit
@@ -229,7 +412,7 @@ private fun ScheduledWorkoutCard(
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = colors
     ) {
         Column(
@@ -268,7 +451,8 @@ private fun ScheduledWorkoutCard(
             }
             if (workout.status == FitnessScheduledWorkoutStatuses.Completed &&
                 workout.type == FitnessWorkoutTypes.Running &&
-                workout.runningResult != null
+                workout.runningResult != null &&
+                showCompletedRunningDetails
             ) {
                 CompletedRunningDetails(workout)
             } else {
@@ -588,29 +772,32 @@ private fun SkipConfirmationDialog(
 }
 
 @Composable
-private fun LoadingState() {
+private fun LoadingState(message: String) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         CircularProgressIndicator()
         Spacer(modifier = Modifier.height(12.dp))
-        Text("Loading Fitness")
+        Text(message)
     }
 }
 
 @Composable
-private fun EmptyState() {
+private fun EmptyState(message: String) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "No scheduled workouts for this day.",
+            text = message,
             modifier = Modifier.padding(16.dp)
         )
     }
 }
 
 @Composable
-private fun RetryState(onRetry: () -> Unit) {
+private fun RetryState(
+    message: String,
+    onRetry: () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3F3))
@@ -619,7 +806,7 @@ private fun RetryState(onRetry: () -> Unit) {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Unable to load Fitness.", color = MaterialTheme.colorScheme.error)
+            Text(message, color = MaterialTheme.colorScheme.error)
             Button(onClick = onRetry) {
                 Text("Retry")
             }
