@@ -12,6 +12,13 @@ interface FitnessDataSource {
         scheduledWorkoutId: String,
         request: FitnessWorkoutCompleteRequest = FitnessWorkoutCompleteRequest()
     ): FitnessScheduledWorkout
+    suspend fun completeScheduledWorkoutWithGarmin(
+        scheduledWorkoutId: String
+    ): FitnessGarminCompletionResponse
+    suspend fun completeScheduledWorkoutWithGarminSelection(
+        scheduledWorkoutId: String,
+        request: FitnessGarminActivitySelectionRequest
+    ): FitnessGarminCompletionResponse
     suspend fun skipScheduledWorkout(scheduledWorkoutId: String): FitnessScheduledWorkout
     fun userMessage(throwable: Throwable): String
 }
@@ -33,6 +40,19 @@ class FitnessRepository(
         request: FitnessWorkoutCompleteRequest
     ): FitnessScheduledWorkout {
         return service.completeScheduledWorkout(scheduledWorkoutId, request).data
+    }
+
+    override suspend fun completeScheduledWorkoutWithGarmin(
+        scheduledWorkoutId: String
+    ): FitnessGarminCompletionResponse {
+        return service.completeScheduledWorkoutWithGarmin(scheduledWorkoutId).data
+    }
+
+    override suspend fun completeScheduledWorkoutWithGarminSelection(
+        scheduledWorkoutId: String,
+        request: FitnessGarminActivitySelectionRequest
+    ): FitnessGarminCompletionResponse {
+        return service.completeScheduledWorkoutWithGarminSelection(scheduledWorkoutId, request).data
     }
 
     override suspend fun skipScheduledWorkout(scheduledWorkoutId: String): FitnessScheduledWorkout {

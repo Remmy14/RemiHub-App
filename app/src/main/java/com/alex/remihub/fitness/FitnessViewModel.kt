@@ -17,11 +17,28 @@ data class FitnessUiState(
     val isRefreshing: Boolean = false,
     val mutationInProgress: String? = null,
     val runningWorkout: FitnessScheduledWorkout? = null,
+    val garminCompletion: FitnessGarminCompletionUiState? = null,
     val skipWorkout: FitnessScheduledWorkout? = null,
     val runningDialogErrorMessage: String? = null,
     val errorMessage: String? = null,
     val successMessage: String? = null
 )
+
+data class FitnessGarminCompletionUiState(
+    val scheduledWorkoutId: String,
+    val workout: FitnessScheduledWorkout,
+    val status: String,
+    val candidates: List<FitnessGarminActivityCandidate> = emptyList(),
+    val selectedActivityId: String? = null,
+    val message: String? = null
+)
+
+object FitnessGarminUiStatuses {
+    const val Lookup = "LOOKUP"
+    const val NoMatch = "NO_MATCH"
+    const val AmbiguousMatch = "AMBIGUOUS_MATCH"
+    const val Error = "ERROR"
+}
 
 class FitnessViewModel(
     private val repository: FitnessDataSource = FitnessRepository(),
@@ -61,8 +78,40 @@ class FitnessViewModel(
         if (!FitnessPresentation.canExecute(workout) || workout.type != FitnessWorkoutTypes.Running) {
             return
         }
+        attemptGarminCompletion(workout)
+    }
+
+    fun attemptGarminCompletion(workout: FitnessScheduledWorkout) {
+        if (!FitnessPresentation.canStartMutation(_uiState.value)) return
+        if (!FitnessPresentation.canExecute(workout) || workout.type != FitnessWorkoutTypes.Running) {
+            return
+        }
+        _uiState.value = _uiState.value.withGarminLookup(workout)
+        val key = FitnessMutationKeys.garminComplete(workout.id)
+        mutate(
+            key = key,
+            dialogError = false,
+            refreshOnFailure = false,
+            onError = {
+                _uiState.value = _uiState.value.withGarminError(
+                    workout = workout,
+                    message = FitnessPresentation.garminRecoverableErrorMessage()
+                )
+            }
+        ) {
+            val response = repository.completeScheduledWorkoutWithGarmin(workout.id)
+            handleGarminCompletionResponse(workout, response)
+        }
+    }
+
+    fun completeRunningWithoutGarmin(workout: FitnessScheduledWorkout) {
+        if (!FitnessPresentation.canStartMutation(_uiState.value)) return
+        if (!FitnessPresentation.canExecute(workout) || workout.type != FitnessWorkoutTypes.Running) {
+            return
+        }
         _uiState.value = _uiState.value.copy(
             runningWorkout = workout,
+            garminCompletion = null,
             runningDialogErrorMessage = null,
             errorMessage = null,
             successMessage = null
@@ -74,6 +123,45 @@ class FitnessViewModel(
             runningWorkout = null,
             runningDialogErrorMessage = null
         )
+    }
+
+    fun closeGarminCompletion() {
+        if (_uiState.value.mutationInProgress != null) return
+        _uiState.value = _uiState.value.copy(garminCompletion = null)
+    }
+
+    fun selectGarminCandidate(activityId: String) {
+        if (_uiState.value.mutationInProgress != null) return
+        _uiState.value = _uiState.value.withSelectedGarminCandidate(activityId)
+    }
+
+    fun submitGarminSelection(workout: FitnessScheduledWorkout) {
+        if (!FitnessPresentation.canStartMutation(_uiState.value)) return
+        if (!FitnessPresentation.canExecute(workout) || workout.type != FitnessWorkoutTypes.Running) {
+            return
+        }
+        val activityId = _uiState.value.garminCompletion
+            ?.takeIf { it.scheduledWorkoutId == workout.id }
+            ?.selectedActivityId
+            ?: return
+        val key = FitnessMutationKeys.garminSelection(workout.id)
+        mutate(
+            key = key,
+            dialogError = false,
+            refreshOnFailure = false,
+            onError = {
+                _uiState.value = _uiState.value.withGarminError(
+                    workout = workout,
+                    message = FitnessPresentation.garminRecoverableErrorMessage()
+                )
+            }
+        ) {
+            val response = repository.completeScheduledWorkoutWithGarminSelection(
+                workout.id,
+                FitnessGarminActivitySelectionRequest(activityId = activityId)
+            )
+            handleGarminCompletionResponse(workout, response)
+        }
     }
 
     fun startScheduledLifting(
@@ -151,6 +239,7 @@ class FitnessViewModel(
             )
             _uiState.value = _uiState.value.withReconciledWorkout(completedWorkout).copy(
                 runningWorkout = null,
+                garminCompletion = null,
                 runningDialogErrorMessage = null,
                 successMessage = "Run saved."
             )
@@ -213,10 +302,38 @@ class FitnessViewModel(
         }
     }
 
+    private suspend fun handleGarminCompletionResponse(
+        workout: FitnessScheduledWorkout,
+        response: FitnessGarminCompletionResponse
+    ) {
+        when (response.status) {
+            FitnessGarminCompletionStatuses.Completed -> {
+                val completedWorkout = response.workout ?: throw IllegalStateException("Garmin completion response missing workout")
+                _uiState.value = _uiState.value.withGarminCompleted(completedWorkout).copy(
+                    successMessage = "Run saved."
+                )
+                refreshAuthoritativeBestEffort()
+            }
+            FitnessGarminCompletionStatuses.NoMatch -> {
+                _uiState.value = _uiState.value.withGarminNoMatch(workout)
+            }
+            FitnessGarminCompletionStatuses.AmbiguousMatch -> {
+                _uiState.value = _uiState.value.withGarminAmbiguous(workout, response.candidates)
+            }
+            else -> {
+                _uiState.value = _uiState.value.withGarminError(
+                    workout = workout,
+                    message = FitnessPresentation.garminRecoverableErrorMessage()
+                )
+            }
+        }
+    }
+
     private fun mutate(
         key: String,
         dialogError: Boolean,
         refreshOnFailure: Boolean = false,
+        onError: ((String) -> Unit)? = null,
         operation: suspend () -> Unit
     ) {
         if (!FitnessPresentation.canStartMutation(_uiState.value) || !mutationGate.tryStart(key)) {
@@ -242,10 +359,14 @@ class FitnessViewModel(
                 operation()
             } catch (throwable: Throwable) {
                 val message = repository.userMessage(throwable)
-                _uiState.value = _uiState.value.copy(
-                    runningDialogErrorMessage = message.takeIf { dialogError },
-                    errorMessage = message
-                )
+                if (onError != null) {
+                    onError(message)
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        runningDialogErrorMessage = message.takeIf { dialogError },
+                        errorMessage = message
+                    )
+                }
                 if (refreshOnFailure) {
                     runCatching { refreshAuthoritative() }
                         .onSuccess {
@@ -267,6 +388,11 @@ fun FitnessUiState.isRunningCompletionInProgress(workout: FitnessScheduledWorkou
     return mutationInProgress == FitnessMutationKeys.runningComplete(workout.id)
 }
 
+fun FitnessUiState.isGarminCompletionInProgress(workout: FitnessScheduledWorkout): Boolean {
+    return mutationInProgress == FitnessMutationKeys.garminComplete(workout.id) ||
+        mutationInProgress == FitnessMutationKeys.garminSelection(workout.id)
+}
+
 fun FitnessUiState.isSkipInProgress(workout: FitnessScheduledWorkout): Boolean {
     return mutationInProgress == FitnessMutationKeys.skip(workout.id)
 }
@@ -283,6 +409,7 @@ fun FitnessUiState.withDateLoading(date: LocalDate, initial: Boolean): FitnessUi
         isInitialLoading = initial,
         isRefreshing = !initial,
         runningWorkout = null,
+        garminCompletion = null,
         skipWorkout = null,
         runningDialogErrorMessage = null,
         errorMessage = null
@@ -340,10 +467,90 @@ fun FitnessUiState.withReconciledWorkout(workout: FitnessScheduledWorkout): Fitn
     ).withValidatedDialogs()
 }
 
+fun FitnessUiState.withGarminLookup(workout: FitnessScheduledWorkout): FitnessUiState {
+    return copy(
+        garminCompletion = FitnessGarminCompletionUiState(
+            scheduledWorkoutId = workout.id,
+            workout = workout,
+            status = FitnessGarminUiStatuses.Lookup
+        ),
+        runningWorkout = null,
+        runningDialogErrorMessage = null,
+        errorMessage = null,
+        successMessage = null
+    ).withValidatedDialogs()
+}
+
+fun FitnessUiState.withGarminNoMatch(workout: FitnessScheduledWorkout): FitnessUiState {
+    return copy(
+        garminCompletion = FitnessGarminCompletionUiState(
+            scheduledWorkoutId = workout.id,
+            workout = workout,
+            status = FitnessGarminUiStatuses.NoMatch,
+            message = "No Garmin run found for this workout."
+        ),
+        errorMessage = null
+    ).withValidatedDialogs()
+}
+
+fun FitnessUiState.withGarminError(
+    workout: FitnessScheduledWorkout,
+    message: String
+): FitnessUiState {
+    return copy(
+        garminCompletion = FitnessGarminCompletionUiState(
+            scheduledWorkoutId = workout.id,
+            workout = workout,
+            status = FitnessGarminUiStatuses.Error,
+            message = message
+        ),
+        errorMessage = null
+    ).withValidatedDialogs()
+}
+
+fun FitnessUiState.withGarminAmbiguous(
+    workout: FitnessScheduledWorkout,
+    candidates: List<FitnessGarminActivityCandidate>
+): FitnessUiState {
+    return copy(
+        garminCompletion = FitnessGarminCompletionUiState(
+            scheduledWorkoutId = workout.id,
+            workout = workout,
+            status = FitnessGarminUiStatuses.AmbiguousMatch,
+            candidates = candidates,
+            selectedActivityId = null
+        ),
+        errorMessage = null
+    ).withValidatedDialogs()
+}
+
+fun FitnessUiState.withSelectedGarminCandidate(activityId: String): FitnessUiState {
+    val garminState = garminCompletion ?: return this
+    if (garminState.candidates.none { it.activityId == activityId }) return this
+    return copy(
+        garminCompletion = garminState.copy(selectedActivityId = activityId)
+    )
+}
+
+fun FitnessUiState.withGarminCompleted(workout: FitnessScheduledWorkout): FitnessUiState {
+    return withReconciledWorkout(workout).copy(
+        runningWorkout = null,
+        garminCompletion = null,
+        runningDialogErrorMessage = null
+    )
+}
+
 fun FitnessUiState.withValidatedDialogs(): FitnessUiState {
     val runningStillPlanned = runningWorkout?.let { dialogWorkout ->
         workouts.any {
             it.id == dialogWorkout.id &&
+                it.status == FitnessScheduledWorkoutStatuses.Planned &&
+                it.type == FitnessWorkoutTypes.Running
+        }
+    } ?: true
+    val garminStillPlanned = garminCompletion?.let { dialog ->
+        workouts.any {
+            it.id == dialog.scheduledWorkoutId &&
                 it.status == FitnessScheduledWorkoutStatuses.Planned &&
                 it.type == FitnessWorkoutTypes.Running
         }
@@ -357,6 +564,7 @@ fun FitnessUiState.withValidatedDialogs(): FitnessUiState {
     return copy(
         runningWorkout = runningWorkout.takeIf { runningStillPlanned },
         runningDialogErrorMessage = runningDialogErrorMessage.takeIf { runningStillPlanned },
+        garminCompletion = garminCompletion.takeIf { garminStillPlanned },
         skipWorkout = skipWorkout.takeIf { skipStillPlanned }
     )
 }

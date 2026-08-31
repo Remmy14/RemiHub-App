@@ -1,10 +1,14 @@
 package com.alex.remihub.fitness
 
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val dayLabelFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
+private val metersPerMile = BigDecimal("1609.344")
+private val metersPerSecondToMilesPerHour = BigDecimal("2.2369362920544")
 
 object FitnessPresentation {
     fun previousDay(date: LocalDate): LocalDate = date.minusDays(1)
@@ -55,6 +59,145 @@ object FitnessPresentation {
         return value?.stripTrailingZeros()?.toPlainString()?.let { "$it mi" }
     }
 
+    fun formatDisplayDistance(value: BigDecimal?): String? {
+        return value?.setScale(2, RoundingMode.HALF_UP)
+            ?.stripTrailingZeros()
+            ?.toPlainString()
+            ?.let { "$it mi" }
+    }
+
+    fun formatGarminCandidateDistanceMeters(value: BigDecimal?): String? {
+        return value
+            ?.divide(metersPerMile, 2, RoundingMode.HALF_UP)
+            ?.stripTrailingZeros()
+            ?.toPlainString()
+            ?.let { "$it mi" }
+    }
+
+    fun formatDuration(value: Int?): String? {
+        val totalSeconds = value ?: return null
+        if (totalSeconds < 0) return null
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        return if (hours > 0) {
+            "%d:%02d:%02d".format(Locale.US, hours, minutes, seconds)
+        } else {
+            "%d:%02d".format(Locale.US, minutes, seconds)
+        }
+    }
+
+    fun formatAveragePace(durationSeconds: Int?, completedDistanceMiles: BigDecimal?): String? {
+        val duration = durationSeconds ?: return null
+        val distance = completedDistanceMiles ?: return null
+        if (duration < 0 || distance <= BigDecimal.ZERO) return null
+        val paceSeconds = BigDecimal(duration)
+            .divide(distance, 0, RoundingMode.HALF_UP)
+            .toInt()
+        return "${formatDuration(paceSeconds)} / mi"
+    }
+
+    fun formatAverageSpeedMph(metersPerSecond: BigDecimal?): String? {
+        return metersPerSecond
+            ?.multiply(metersPerSecondToMilesPerHour)
+            ?.setScale(1, RoundingMode.HALF_UP)
+            ?.stripTrailingZeros()
+            ?.toPlainString()
+            ?.let { "$it mph" }
+    }
+
+    fun formatDecimal(value: BigDecimal?, scale: Int = 1): String? {
+        return value
+            ?.setScale(scale, RoundingMode.HALF_UP)
+            ?.stripTrailingZeros()
+            ?.toPlainString()
+    }
+
+    fun formatWholeNumber(value: BigDecimal?, suffix: String): String? {
+        return value
+            ?.setScale(0, RoundingMode.HALF_UP)
+            ?.toPlainString()
+            ?.let { "$it $suffix" }
+    }
+
+    fun formatDecimalWithSuffix(value: BigDecimal?, suffix: String, scale: Int = 1): String? {
+        return formatDecimal(value, scale)?.let { "$it $suffix" }
+    }
+
+    fun humanizeTrainingEffectLabel(value: String?): String? {
+        val normalized = value?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return normalized
+            .lowercase(Locale.US)
+            .split('_', '-', ' ')
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { word -> word.replaceFirstChar { it.uppercaseChar() } }
+    }
+
+    fun runningDetailSections(workout: FitnessScheduledWorkout): List<FitnessRunDetailSection> {
+        val result = workout.runningResult ?: return emptyList()
+        val sections = mutableListOf<FitnessRunDetailSection>()
+
+        val performance = listOfNotNull(
+            formatDisplayDistance(result.completedDistanceMiles)?.let { FitnessRunDetailMetric("Distance", it) },
+            formatDuration(result.durationSeconds)?.let { FitnessRunDetailMetric("Duration", it) },
+            formatAveragePace(result.durationSeconds, result.completedDistanceMiles)?.let {
+                FitnessRunDetailMetric("Average pace", it)
+            },
+            formatAverageSpeedMph(result.averageSpeedMetersPerSecond)?.let {
+                FitnessRunDetailMetric("Average speed", it)
+            }
+        )
+        if (performance.isNotEmpty()) sections += FitnessRunDetailSection("Performance", performance)
+
+        val hrZones = listOfNotNull(
+            formatDuration(result.hrZone1Seconds)?.let { FitnessRunDetailMetric("Zone 1", it) },
+            formatDuration(result.hrZone2Seconds)?.let { FitnessRunDetailMetric("Zone 2", it) },
+            formatDuration(result.hrZone3Seconds)?.let { FitnessRunDetailMetric("Zone 3", it) },
+            formatDuration(result.hrZone4Seconds)?.let { FitnessRunDetailMetric("Zone 4", it) },
+            formatDuration(result.hrZone5Seconds)?.let { FitnessRunDetailMetric("Zone 5", it) }
+        )
+        val cardiovascular = listOfNotNull(
+            formatWholeNumber(result.averageHr, "bpm")?.let { FitnessRunDetailMetric("Average HR", it) },
+            formatWholeNumber(result.maxHr, "bpm")?.let { FitnessRunDetailMetric("Max HR", it) },
+            formatDecimal(result.trainingLoad)?.let { FitnessRunDetailMetric("Training load", it) },
+            formatDecimal(result.aerobicTrainingEffect)?.let { FitnessRunDetailMetric("Aerobic effect", it) }
+        ) + hrZones
+        if (cardiovascular.isNotEmpty()) {
+            sections += FitnessRunDetailSection("Cardiovascular effort", cardiovascular)
+        }
+
+        val efficiency = listOfNotNull(
+            formatWholeNumber(result.averageCadenceSpm, "spm")?.let { FitnessRunDetailMetric("Average cadence", it) },
+            formatWholeNumber(result.averagePowerWatts, "W")?.let { FitnessRunDetailMetric("Average power", it) },
+            formatDecimalWithSuffix(result.averageStrideLengthMeters, "m", 2)?.let {
+                FitnessRunDetailMetric("Stride length", it)
+            },
+            formatDecimalWithSuffix(result.elevationGainMeters, "m", 0)?.let {
+                FitnessRunDetailMetric("Elevation gain", it)
+            }
+        )
+        if (efficiency.isNotEmpty()) sections += FitnessRunDetailSection("Running efficiency", efficiency)
+
+        val secondary = listOfNotNull(
+            formatDecimal(result.calories, 0)?.let { FitnessRunDetailMetric("Calories", it) },
+            result.steps?.let { FitnessRunDetailMetric("Steps", it.toString()) },
+            formatDecimal(result.vo2Max, 1)?.let { FitnessRunDetailMetric("VO2 max", it) },
+            formatDecimal(result.anaerobicTrainingEffect)?.let {
+                FitnessRunDetailMetric("Anaerobic effect", it)
+            },
+            humanizeTrainingEffectLabel(result.trainingEffectLabel)?.let {
+                FitnessRunDetailMetric("Training effect", it)
+            },
+            formatDecimalWithSuffix(result.elevationLossMeters, "m", 0)?.let {
+                FitnessRunDetailMetric("Elevation loss", it)
+            },
+            formatDuration(result.movingDurationSeconds)?.let { FitnessRunDetailMetric("Moving duration", it) }
+        )
+        if (secondary.isNotEmpty()) sections += FitnessRunDetailSection("Secondary details", secondary)
+
+        return sections
+    }
+
     fun parseDistance(text: String): BigDecimal? {
         return text.trim().takeIf { it.isNotBlank() }?.let {
             runCatching { BigDecimal(it) }.getOrNull()
@@ -86,7 +229,19 @@ object FitnessPresentation {
             else -> null
         }
     }
+
+    fun garminRecoverableErrorMessage(): String = "Couldn't retrieve this run from Garmin."
 }
+
+data class FitnessRunDetailMetric(
+    val label: String,
+    val value: String
+)
+
+data class FitnessRunDetailSection(
+    val title: String,
+    val metrics: List<FitnessRunDetailMetric>
+)
 
 class FitnessMutationGate {
     private val inFlight = mutableSetOf<String>()
@@ -104,6 +259,10 @@ object FitnessMutationKeys {
     fun liftingStart(scheduledWorkoutId: String): String = "lifting:$scheduledWorkoutId"
 
     fun runningComplete(scheduledWorkoutId: String): String = "running:$scheduledWorkoutId"
+
+    fun garminComplete(scheduledWorkoutId: String): String = "garmin:$scheduledWorkoutId"
+
+    fun garminSelection(scheduledWorkoutId: String): String = "garmin-selection:$scheduledWorkoutId"
 
     fun skip(scheduledWorkoutId: String): String = "skip:$scheduledWorkoutId"
 }

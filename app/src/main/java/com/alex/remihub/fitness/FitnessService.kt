@@ -29,6 +29,17 @@ interface FitnessService {
         @Body request: FitnessWorkoutCompleteRequest = FitnessWorkoutCompleteRequest()
     ): FitnessResponse<FitnessScheduledWorkout>
 
+    @POST("fitness/scheduled-workouts/{scheduled_workout_id}/garmin/complete")
+    suspend fun completeScheduledWorkoutWithGarmin(
+        @Path("scheduled_workout_id") scheduledWorkoutId: String
+    ): FitnessResponse<FitnessGarminCompletionResponse>
+
+    @POST("fitness/scheduled-workouts/{scheduled_workout_id}/garmin/complete-selection")
+    suspend fun completeScheduledWorkoutWithGarminSelection(
+        @Path("scheduled_workout_id") scheduledWorkoutId: String,
+        @Body request: FitnessGarminActivitySelectionRequest
+    ): FitnessResponse<FitnessGarminCompletionResponse>
+
     @POST("fitness/scheduled-workouts/{scheduled_workout_id}/skip")
     suspend fun skipScheduledWorkout(
         @Path("scheduled_workout_id") scheduledWorkoutId: String

@@ -74,6 +74,54 @@ data class FitnessRunningResult(
     @SerializedName("duration_seconds")
     val durationSeconds: Int? = null,
     val notes: String? = null,
+    @SerializedName("external_provider")
+    val externalProvider: String? = null,
+    @SerializedName("external_activity_id")
+    val externalActivityId: String? = null,
+    @SerializedName("external_activity_uuid")
+    val externalActivityUuid: String? = null,
+    @SerializedName("external_activity_name")
+    val externalActivityName: String? = null,
+    @SerializedName("moving_duration_seconds")
+    val movingDurationSeconds: Int? = null,
+    @SerializedName("average_speed_meters_per_second")
+    val averageSpeedMetersPerSecond: BigDecimal? = null,
+    @SerializedName("average_hr")
+    val averageHr: BigDecimal? = null,
+    @SerializedName("max_hr")
+    val maxHr: BigDecimal? = null,
+    @SerializedName("training_load")
+    val trainingLoad: BigDecimal? = null,
+    @SerializedName("aerobic_training_effect")
+    val aerobicTrainingEffect: BigDecimal? = null,
+    @SerializedName("anaerobic_training_effect")
+    val anaerobicTrainingEffect: BigDecimal? = null,
+    @SerializedName("training_effect_label")
+    val trainingEffectLabel: String? = null,
+    @SerializedName("vo2_max")
+    val vo2Max: BigDecimal? = null,
+    @SerializedName("hr_zone_1_seconds")
+    val hrZone1Seconds: Int? = null,
+    @SerializedName("hr_zone_2_seconds")
+    val hrZone2Seconds: Int? = null,
+    @SerializedName("hr_zone_3_seconds")
+    val hrZone3Seconds: Int? = null,
+    @SerializedName("hr_zone_4_seconds")
+    val hrZone4Seconds: Int? = null,
+    @SerializedName("hr_zone_5_seconds")
+    val hrZone5Seconds: Int? = null,
+    @SerializedName("average_cadence_spm")
+    val averageCadenceSpm: BigDecimal? = null,
+    @SerializedName("average_power_watts")
+    val averagePowerWatts: BigDecimal? = null,
+    @SerializedName("average_stride_length_meters")
+    val averageStrideLengthMeters: BigDecimal? = null,
+    @SerializedName("elevation_gain_meters")
+    val elevationGainMeters: BigDecimal? = null,
+    @SerializedName("elevation_loss_meters")
+    val elevationLossMeters: BigDecimal? = null,
+    val calories: BigDecimal? = null,
+    val steps: Int? = null,
     @SerializedName("created_at")
     val createdAt: String? = null,
     @SerializedName("updated_at")
@@ -90,4 +138,29 @@ data class FitnessRunningCompletionRequest(
     @SerializedName("duration_seconds")
     val durationSeconds: Int,
     val notes: String? = null
+)
+
+object FitnessGarminCompletionStatuses {
+    const val Completed = "COMPLETED"
+    const val NoMatch = "NO_MATCH"
+    const val AmbiguousMatch = "AMBIGUOUS_MATCH"
+}
+
+data class FitnessGarminCompletionResponse(
+    val status: String = "",
+    val workout: FitnessScheduledWorkout? = null,
+    val candidates: List<FitnessGarminActivityCandidate> = emptyList()
+)
+
+data class FitnessGarminActivityCandidate(
+    val activityId: String = "",
+    val activityName: String? = null,
+    val startTimeLocal: String? = null,
+    val distance: BigDecimal? = null,
+    val duration: Int? = null
+)
+
+data class FitnessGarminActivitySelectionRequest(
+    @SerializedName("activity_id")
+    val activityId: String
 )

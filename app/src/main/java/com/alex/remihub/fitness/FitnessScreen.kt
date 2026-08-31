@@ -131,6 +131,18 @@ fun FitnessScreen(
         )
     }
 
+    state.garminCompletion?.let { garminState ->
+        GarminCompletionDialog(
+            garminState = garminState,
+            mutationInProgress = state.isGarminCompletionInProgress(garminState.workout),
+            onDismiss = viewModel::closeGarminCompletion,
+            onRetry = { viewModel.attemptGarminCompletion(garminState.workout) },
+            onCompleteWithoutGarmin = { viewModel.completeRunningWithoutGarmin(garminState.workout) },
+            onSelectCandidate = viewModel::selectGarminCandidate,
+            onCompleteSelection = { viewModel.submitGarminSelection(garminState.workout) }
+        )
+    }
+
     state.skipWorkout?.let { workout ->
         SkipConfirmationDialog(
             workout = workout,
@@ -254,8 +266,15 @@ private fun ScheduledWorkoutCard(
             FitnessPresentation.formatDistance(workout.plannedDistanceMiles)?.let {
                 Text("Planned distance: $it")
             }
-            workout.runningResult?.completedDistanceMiles?.let {
-                Text("Completed distance: ${FitnessPresentation.formatDistance(it)}")
+            if (workout.status == FitnessScheduledWorkoutStatuses.Completed &&
+                workout.type == FitnessWorkoutTypes.Running &&
+                workout.runningResult != null
+            ) {
+                CompletedRunningDetails(workout)
+            } else {
+                workout.runningResult?.completedDistanceMiles?.let {
+                    Text("Completed distance: ${FitnessPresentation.formatDistance(it)}")
+                }
             }
 
             if (planned) {
@@ -270,7 +289,7 @@ private fun ScheduledWorkoutCard(
                         },
                         enabled = !mutationInProgress && FitnessPresentation.canExecute(workout)
                     ) {
-                        Text(if (workout.type == FitnessWorkoutTypes.Lifting) "Lift" else "Record run")
+                        Text(if (workout.type == FitnessWorkoutTypes.Lifting) "Lift" else "Finish")
                     }
                     OutlinedButton(
                         onClick = { onSkip(workout) },
@@ -278,6 +297,51 @@ private fun ScheduledWorkoutCard(
                     ) {
                         Text("Skip")
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompletedRunningDetails(workout: FitnessScheduledWorkout) {
+    val result = workout.runningResult ?: return
+    if (result.externalProvider == "GARMIN") {
+        AssistChip(onClick = {}, label = { Text("Garmin") })
+    }
+    result.externalActivityName?.takeIf { it.isNotBlank() }?.let {
+        Text(
+            text = it,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+        )
+    }
+    if (workout.plannedDistanceMiles == null) {
+        result.plannedDistanceMiles?.let {
+            Text("Planned distance: ${FitnessPresentation.formatDistance(it)}")
+        }
+    }
+    result.notes?.takeIf { it.isNotBlank() }?.let {
+        Text("Notes: $it")
+    }
+    FitnessPresentation.runningDetailSections(workout).forEach { section ->
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = section.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            section.metrics.forEach { metric ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(metric.label, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        metric.value,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
         }
@@ -366,6 +430,137 @@ private fun RunningCompletionDialog(
             }
         }
     )
+}
+
+@Composable
+private fun GarminCompletionDialog(
+    garminState: FitnessGarminCompletionUiState,
+    mutationInProgress: Boolean,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onCompleteWithoutGarmin: () -> Unit,
+    onSelectCandidate: (String) -> Unit,
+    onCompleteSelection: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { if (!mutationInProgress) onDismiss() },
+        title = { Text(garminState.workout.workoutName.ifBlank { "Finish run" }) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Scheduled: ${garminState.workout.scheduledDate}")
+                when (garminState.status) {
+                    FitnessGarminUiStatuses.Lookup -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator()
+                            Text("Checking Garmin")
+                        }
+                    }
+                    FitnessGarminUiStatuses.AmbiguousMatch -> {
+                        Text("Choose the Garmin activity for this workout.")
+                        garminState.candidates.forEach { candidate ->
+                            GarminCandidateButton(
+                                candidate = candidate,
+                                selected = candidate.activityId == garminState.selectedActivityId,
+                                enabled = !mutationInProgress,
+                                onSelect = { onSelectCandidate(candidate.activityId) }
+                            )
+                        }
+                    }
+                    else -> {
+                        Text(
+                            text = garminState.message ?: FitnessPresentation.garminRecoverableErrorMessage(),
+                            color = if (garminState.status == FitnessGarminUiStatuses.Error) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when (garminState.status) {
+                FitnessGarminUiStatuses.Lookup -> {
+                    TextButton(onClick = {}, enabled = false) {
+                        Text("Checking")
+                    }
+                }
+                FitnessGarminUiStatuses.AmbiguousMatch -> {
+                    Button(
+                        onClick = onCompleteSelection,
+                        enabled = !mutationInProgress && garminState.selectedActivityId != null
+                    ) {
+                        Text(if (mutationInProgress) "Saving" else "Complete")
+                    }
+                }
+                else -> {
+                    Button(onClick = onRetry, enabled = !mutationInProgress) {
+                        Text(if (mutationInProgress) "Retrying" else "Retry Garmin")
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            when (garminState.status) {
+                FitnessGarminUiStatuses.Lookup -> {
+                    TextButton(onClick = onDismiss, enabled = false) {
+                        Text("Cancel")
+                    }
+                }
+                else -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onCompleteWithoutGarmin, enabled = !mutationInProgress) {
+                            Text("Complete Without Garmin")
+                        }
+                        TextButton(onClick = onDismiss, enabled = !mutationInProgress) {
+                            Text("Cancel")
+                        }
+                    }
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun GarminCandidateButton(
+    candidate: FitnessGarminActivityCandidate,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onSelect,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = candidate.activityName?.takeIf { it.isNotBlank() } ?: "Garmin run",
+                fontWeight = FontWeight.SemiBold
+            )
+            candidate.startTimeLocal?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall)
+            }
+            val parts = listOfNotNull(
+                FitnessPresentation.formatGarminCandidateDistanceMeters(candidate.distance),
+                FitnessPresentation.formatDuration(candidate.duration)
+            )
+            if (parts.isNotEmpty()) {
+                Text(parts.joinToString(" - "), style = MaterialTheme.typography.bodySmall)
+            }
+            if (selected) {
+                Text("Selected", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
 }
 
 @Composable
