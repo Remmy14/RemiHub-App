@@ -167,6 +167,47 @@ object FitnessPresentation {
             .joinToString(" ") { word -> word.replaceFirstChar { it.uppercaseChar() } }
     }
 
+    fun liftingResultItems(workout: FitnessScheduledWorkout): List<FitnessLiftingResultItem> {
+        if (workout.status != FitnessScheduledWorkoutStatuses.Completed ||
+            workout.type != FitnessWorkoutTypes.Lifting
+        ) {
+            return emptyList()
+        }
+        return workout.liftingResult
+            ?.entries
+            .orEmpty()
+            .mapNotNull(::liftingResultItem)
+    }
+
+    fun formatLiftingResultSummary(entry: FitnessLiftingResultEntry): String? {
+        val sets = entry.sets?.takeIf { it > 0 }?.let { "$it sets" }
+        val reps = entry.reps?.takeIf { it > 0 }?.let { "$it reps" }
+        val work = listOfNotNull(sets, reps).joinToString(" x ").takeIf { it.isNotBlank() }
+        val weight = formatDecimal(entry.weight, 2)
+            ?.let { value ->
+                entry.weightUnit
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { unit -> "$value $unit" }
+                    ?: value
+            }
+
+        return listOfNotNull(
+            work,
+            weight?.let { "@ $it" }
+        ).joinToString(" ")
+            .takeIf { it.isNotBlank() }
+    }
+
+    private fun liftingResultItem(entry: FitnessLiftingResultEntry): FitnessLiftingResultItem? {
+        val summary = formatLiftingResultSummary(entry) ?: return null
+        return FitnessLiftingResultItem(
+            exerciseName = entry.exerciseName?.takeIf { it.isNotBlank() } ?: "Exercise",
+            summary = summary,
+            notes = entry.notes?.takeIf { it.isNotBlank() }
+        )
+    }
+
     fun runningDetailSections(workout: FitnessScheduledWorkout): List<FitnessRunDetailSection> {
         val result = workout.runningResult ?: return emptyList()
         val sections = mutableListOf<FitnessRunDetailSection>()
@@ -275,6 +316,12 @@ data class FitnessRunDetailMetric(
 data class FitnessRunDetailSection(
     val title: String,
     val metrics: List<FitnessRunDetailMetric>
+)
+
+data class FitnessLiftingResultItem(
+    val exerciseName: String,
+    val summary: String,
+    val notes: String? = null
 )
 
 class FitnessMutationGate {

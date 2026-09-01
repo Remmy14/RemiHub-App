@@ -47,6 +47,8 @@ data class FitnessScheduledWorkout(
     val source: FitnessWorkoutSource? = null,
     @SerializedName("running_result")
     val runningResult: FitnessRunningResult? = null,
+    @SerializedName("lifting_result")
+    val liftingResult: FitnessLiftingResult? = null,
     @SerializedName("created_at")
     val createdAt: String? = null,
     @SerializedName("updated_at")
@@ -122,6 +124,39 @@ data class FitnessRunningResult(
     val elevationLossMeters: BigDecimal? = null,
     val calories: BigDecimal? = null,
     val steps: Int? = null,
+    @SerializedName("created_at")
+    val createdAt: String? = null,
+    @SerializedName("updated_at")
+    val updatedAt: String? = null
+)
+
+data class FitnessLiftingResult(
+    @SerializedName("fitness_scheduled_workout_id")
+    val fitnessScheduledWorkoutId: String = "",
+    val entries: List<FitnessLiftingResultEntry> = emptyList()
+)
+
+data class FitnessLiftingResultEntry(
+    @SerializedName("scheduled_workout_id")
+    val scheduledWorkoutId: String = "",
+    val id: String = "",
+    @SerializedName("exercise_id")
+    val exerciseId: String = "",
+    @SerializedName("exercise_name")
+    val exerciseName: String? = null,
+    @SerializedName("weight_unit")
+    val weightUnit: String? = null,
+    @SerializedName("week_start")
+    val weekStart: String? = null,
+    @SerializedName("workout_day_slot")
+    val workoutDaySlot: Int? = null,
+    @SerializedName("workout_date")
+    val workoutDate: String? = null,
+    val weight: BigDecimal? = null,
+    val reps: Int? = null,
+    val sets: Int? = null,
+    val notes: String? = null,
+    val completed: Boolean = true,
     @SerializedName("created_at")
     val createdAt: String? = null,
     @SerializedName("updated_at")

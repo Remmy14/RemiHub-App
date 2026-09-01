@@ -500,6 +500,11 @@ private fun ScheduledWorkoutCard(
                     Text("Completed distance: ${FitnessPresentation.formatDistance(it)}")
                 }
             }
+            if (workout.status == FitnessScheduledWorkoutStatuses.Completed &&
+                workout.type == FitnessWorkoutTypes.Lifting
+            ) {
+                CompletedLiftingDetails(workout)
+            }
 
             if (planned) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -815,6 +820,40 @@ private fun HistoricalEffortRow(item: HistoricalEffortListItem) {
                 if (item.secondaryMetrics.isNotEmpty()) {
                     Text(
                         text = item.secondaryMetrics.joinToString(" - "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompletedLiftingDetails(workout: FitnessScheduledWorkout) {
+    val items = FitnessPresentation.liftingResultItems(workout)
+    if (items.isEmpty()) return
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "Workout results",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        items.forEach { item ->
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = item.exerciseName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = item.summary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                item.notes?.let { notes ->
+                    Text(
+                        text = notes,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                     )

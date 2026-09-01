@@ -624,6 +624,121 @@ class FitnessPresentationTest {
         assertEquals("Felt good", completedRun.runningResult!!.notes)
     }
 
+    @Test
+    fun completedLiftingResultRendersExerciseRowsFromScheduledWorkoutPayload() {
+        val completedLift = workout(
+            type = FitnessWorkoutTypes.Lifting,
+            status = FitnessScheduledWorkoutStatuses.Completed,
+            id = "scheduled-lift"
+        ).copy(
+            workoutName = "Regular Lifting Day",
+            liftingResult = FitnessLiftingResult(
+                fitnessScheduledWorkoutId = "scheduled-lift",
+                entries = listOf(
+                    liftingEntry(
+                        exerciseName = "Bench Press",
+                        weight = BigDecimal("135.00"),
+                        reps = 10,
+                        sets = 3,
+                        notes = "Controlled reps"
+                    ),
+                    liftingEntry(
+                        exerciseName = "Lat Pulldown",
+                        weight = BigDecimal("120.0"),
+                        reps = 10,
+                        sets = 3
+                    )
+                )
+            )
+        )
+
+        val items = FitnessPresentation.liftingResultItems(completedLift)
+
+        assertEquals(2, items.size)
+        assertEquals("Bench Press", items[0].exerciseName)
+        assertEquals("3 sets x 10 reps @ 135 lb", items[0].summary)
+        assertEquals("Controlled reps", items[0].notes)
+        assertEquals("Lat Pulldown", items[1].exerciseName)
+        assertEquals("3 sets x 10 reps @ 120 lb", items[1].summary)
+        assertNull(items[1].notes)
+    }
+
+    @Test
+    fun liftingResultSummaryKeepsAggregateEntryAndDoesNotFabricateSetRows() {
+        val summary = FitnessPresentation.formatLiftingResultSummary(
+            liftingEntry(weight = BigDecimal("55.00"), reps = 8, sets = 3)
+        )
+
+        assertEquals("3 sets x 8 reps @ 55 lb", summary)
+        assertFalse(requireNotNull(summary).contains("Set 1"))
+        assertFalse(summary.contains("Set 2"))
+        assertFalse(summary.contains("Set 3"))
+    }
+
+    @Test
+    fun completedLiftingWithoutResultDataRendersAsNoResultItems() {
+        val withoutResult = workout(
+            type = FitnessWorkoutTypes.Lifting,
+            status = FitnessScheduledWorkoutStatuses.Completed
+        )
+        val emptyResult = withoutResult.copy(
+            liftingResult = FitnessLiftingResult(entries = emptyList())
+        )
+
+        assertTrue(FitnessPresentation.liftingResultItems(withoutResult).isEmpty())
+        assertTrue(FitnessPresentation.liftingResultItems(emptyResult).isEmpty())
+    }
+
+    @Test
+    fun plannedWorkoutsDoNotRenderResultItems() {
+        val plannedLift = workout(
+            type = FitnessWorkoutTypes.Lifting,
+            status = FitnessScheduledWorkoutStatuses.Planned
+        ).copy(
+            liftingResult = FitnessLiftingResult(
+                entries = listOf(liftingEntry(exerciseName = "Bench Press"))
+            )
+        )
+        val plannedRun = workout(
+            type = FitnessWorkoutTypes.Running,
+            status = FitnessScheduledWorkoutStatuses.Planned
+        )
+
+        assertTrue(FitnessPresentation.liftingResultItems(plannedLift).isEmpty())
+        assertTrue(FitnessPresentation.runningDetailSections(plannedRun).isEmpty())
+        assertTrue(FitnessPresentation.canExecute(plannedLift))
+        assertTrue(FitnessPresentation.canExecute(plannedRun))
+    }
+
+    @Test
+    fun liftingResultsAreDrivenByPayloadInsteadOfWorkoutNameOrDateInference() {
+        val matchingNameWithoutPayload = workout(
+            type = FitnessWorkoutTypes.Lifting,
+            status = FitnessScheduledWorkoutStatuses.Completed,
+            scheduledDate = "2026-08-31"
+        ).copy(workoutName = "Bench Press")
+        val payloadWithDifferentExercise = matchingNameWithoutPayload.copy(
+            liftingResult = FitnessLiftingResult(
+                fitnessScheduledWorkoutId = "scheduled-lift",
+                entries = listOf(
+                    liftingEntry(
+                        scheduledWorkoutId = "payload-scheduled-id",
+                        exerciseName = "Shoulder Press",
+                        weight = BigDecimal("55"),
+                        reps = 8,
+                        sets = 3
+                    )
+                )
+            )
+        )
+
+        val items = FitnessPresentation.liftingResultItems(payloadWithDifferentExercise)
+
+        assertTrue(FitnessPresentation.liftingResultItems(matchingNameWithoutPayload).isEmpty())
+        assertEquals("Shoulder Press", items.single().exerciseName)
+        assertEquals("3 sets x 8 reps @ 55 lb", items.single().summary)
+    }
+
     private fun workout(
         type: String,
         status: String,
@@ -637,6 +752,29 @@ class FitnessPresentationTest {
             status = status,
             workoutName = "Workout",
             type = type
+        )
+    }
+
+    private fun liftingEntry(
+        scheduledWorkoutId: String = "scheduled-lift",
+        exerciseName: String = "Shoulder Press",
+        weight: BigDecimal = BigDecimal("135"),
+        reps: Int = 10,
+        sets: Int? = 3,
+        notes: String? = null,
+        weightUnit: String? = "lb"
+    ): FitnessLiftingResultEntry {
+        return FitnessLiftingResultEntry(
+            scheduledWorkoutId = scheduledWorkoutId,
+            id = "entry-$exerciseName",
+            exerciseId = "exercise-$exerciseName",
+            exerciseName = exerciseName,
+            weightUnit = weightUnit,
+            weight = weight,
+            reps = reps,
+            sets = sets,
+            notes = notes,
+            completed = true
         )
     }
 }

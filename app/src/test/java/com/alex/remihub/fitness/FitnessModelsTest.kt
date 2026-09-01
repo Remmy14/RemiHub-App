@@ -28,6 +28,41 @@ class FitnessModelsTest {
         assertEquals(BigDecimal("5.00"), workouts[0].plannedDistanceMiles)
         assertEquals("Push Day", workouts[1].workoutName)
         assertEquals(FitnessWorkoutTypes.Lifting, workouts[1].type)
+        assertNull(workouts[1].liftingResult)
+    }
+
+    @Test
+    fun scheduledWorkoutModelDecodesLiftingResultContract() {
+        val response = gson.fromJson(liftingCompletedJson, FitnessTodayResponse::class.java)
+        val workout = response.data.single()
+        val result = requireNotNull(workout.liftingResult)
+        val entries = result.entries
+
+        assertTrue(response.success)
+        assertEquals(FitnessScheduledWorkoutStatuses.Completed, workout.status)
+        assertEquals(FitnessWorkoutTypes.Lifting, workout.type)
+        assertEquals("11111111-1111-4111-8111-111111111111", result.fitnessScheduledWorkoutId)
+        assertEquals(2, entries.size)
+        assertEquals("Bench Press", entries[0].exerciseName)
+        assertEquals("lb", entries[0].weightUnit)
+        assertEquals(BigDecimal("135.00"), entries[0].weight)
+        assertEquals(10, entries[0].reps)
+        assertEquals(3, entries[0].sets)
+        assertEquals("Controlled reps", entries[0].notes)
+        assertEquals("11111111-1111-4111-8111-111111111111", entries[0].scheduledWorkoutId)
+        assertEquals("Lat Pulldown", entries[1].exerciseName)
+        assertEquals(BigDecimal("120.0"), entries[1].weight)
+        assertEquals(10, entries[1].reps)
+        assertEquals(3, entries[1].sets)
+    }
+
+    @Test
+    fun nullableLiftingResultRemainsBackwardCompatible() {
+        val explicitNull = gson.fromJson(liftingResultNullJson, FitnessTodayResponse::class.java)
+        val missing = gson.fromJson(todayJson, FitnessTodayResponse::class.java)
+
+        assertNull(explicitNull.data.single().liftingResult)
+        assertNull(missing.data[0].liftingResult)
     }
 
     @Test
@@ -259,6 +294,78 @@ class FitnessModelsTest {
               }
             }
           }
+        }
+    """.trimIndent()
+
+    private val liftingCompletedJson = """
+        {
+          "success": true,
+          "data": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "workout_template_id": "22222222-2222-4222-8222-222222222222",
+              "scheduled_date": "2026-08-31",
+              "status": "COMPLETED",
+              "planned_distance_miles": null,
+              "workout_name": "Regular Lifting Day",
+              "type": "LIFTING",
+              "running_result": null,
+              "lifting_result": {
+                "fitness_scheduled_workout_id": "11111111-1111-4111-8111-111111111111",
+                "entries": [
+                  {
+                    "scheduled_workout_id": "11111111-1111-4111-8111-111111111111",
+                    "id": "33333333-3333-4333-8333-333333333333",
+                    "exercise_id": "44444444-4444-4444-8444-444444444444",
+                    "exercise_name": "Bench Press",
+                    "weight_unit": "lb",
+                    "week_start": "2026-08-31",
+                    "workout_day_slot": 1,
+                    "workout_date": "2026-08-31",
+                    "weight": 135.00,
+                    "reps": 10,
+                    "sets": 3,
+                    "notes": "Controlled reps",
+                    "completed": true
+                  },
+                  {
+                    "scheduled_workout_id": "11111111-1111-4111-8111-111111111111",
+                    "id": "55555555-5555-4555-8555-555555555555",
+                    "exercise_id": "66666666-6666-4666-8666-666666666666",
+                    "exercise_name": "Lat Pulldown",
+                    "weight_unit": "lb",
+                    "week_start": "2026-08-31",
+                    "workout_day_slot": 1,
+                    "workout_date": "2026-08-31",
+                    "weight": 120.0,
+                    "reps": 10,
+                    "sets": 3,
+                    "notes": null,
+                    "completed": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+    """.trimIndent()
+
+    private val liftingResultNullJson = """
+        {
+          "success": true,
+          "data": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "workout_template_id": "22222222-2222-4222-8222-222222222222",
+              "scheduled_date": "2026-08-31",
+              "status": "COMPLETED",
+              "planned_distance_miles": null,
+              "workout_name": "Regular Lifting Day",
+              "type": "LIFTING",
+              "running_result": null,
+              "lifting_result": null
+            }
+          ]
         }
     """.trimIndent()
 
