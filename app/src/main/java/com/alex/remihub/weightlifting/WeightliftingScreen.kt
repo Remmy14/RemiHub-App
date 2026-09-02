@@ -137,48 +137,17 @@ fun WeightliftingScreen(
                 fontWeight = FontWeight.Bold
             )
 
-            if (WeightliftingPresentation.isScheduledFitnessContext(state.fitnessScheduledWorkoutId)) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = viewModel::completeScheduledFitnessWorkout,
-                    enabled = state.mutationInProgress == null,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        if (state.mutationInProgress == WeightliftingMutationKeys.FitnessComplete) {
-                            "Finishing"
-                        } else {
-                            "Finish Workout"
-                        }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            KeepScreenOnToggle(
-                checked = keepScreenOn,
-                onCheckedChange = { enabled ->
-                    scope.launch {
-                        displayPreferences.setKeepScreenOn(enabled)
-                    }
-                }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            WeightliftingTabs(
-                selectedTab = state.selectedTab,
-                onTabSelected = viewModel::selectTab
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            when {
-                state.isInitialLoading -> LoadingState()
-                state.grid == null && state.errorMessage != null -> RetryState(onRetry = { viewModel.refresh() })
-                else -> WeightliftingContent(
+            Box(modifier = Modifier.weight(1f)) {
+                WeightliftingContent(
                     state = state,
+                    keepScreenOn = keepScreenOn,
+                    onKeepScreenOnChanged = { enabled ->
+                        scope.launch {
+                            displayPreferences.setKeepScreenOn(enabled)
+                        }
+                    },
+                    onCompleteScheduledWorkout = viewModel::completeScheduledFitnessWorkout,
+                    onTabSelected = viewModel::selectTab,
                     onPreviousWeek = viewModel::previousWeek,
                     onNextWeek = viewModel::nextWeek,
                     onCurrentWeek = viewModel::currentWeek,
@@ -296,6 +265,10 @@ private fun WeightliftingTabs(
 @Composable
 private fun WeightliftingContent(
     state: WeightliftingUiState,
+    keepScreenOn: Boolean,
+    onKeepScreenOnChanged: (Boolean) -> Unit,
+    onCompleteScheduledWorkout: () -> Unit,
+    onTabSelected: (WeightliftingTab) -> Unit,
     onPreviousWeek: () -> Unit,
     onNextWeek: () -> Unit,
     onCurrentWeek: () -> Unit,
@@ -308,9 +281,44 @@ private fun WeightliftingContent(
     onLoadHistory: (String) -> Unit,
     onSaveSettings: (WeightliftingSettingsUpdateRequest) -> Unit
 ) {
+    val headerContent: @Composable () -> Unit = {
+        WeightliftingScrollableHeader(
+            state = state,
+            keepScreenOn = keepScreenOn,
+            onKeepScreenOnChanged = onKeepScreenOnChanged,
+            onCompleteScheduledWorkout = onCompleteScheduledWorkout,
+            onTabSelected = onTabSelected
+        )
+    }
+
+    if (state.isInitialLoading) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 80.dp)
+        ) {
+            item { headerContent() }
+            item { LoadingState() }
+        }
+        return
+    }
+
+    if (state.grid == null && state.errorMessage != null) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 80.dp)
+        ) {
+            item { headerContent() }
+            item { RetryState(onRetry = onRefresh) }
+        }
+        return
+    }
+
     when (state.selectedTab) {
         WeightliftingTab.Grid -> WeeklyGridTab(
             state = state,
+            headerContent = headerContent,
             onPreviousWeek = onPreviousWeek,
             onNextWeek = onNextWeek,
             onCurrentWeek = onCurrentWeek,
@@ -321,6 +329,7 @@ private fun WeightliftingContent(
 
         WeightliftingTab.Exercises -> ExerciseManagementTab(
             state = state,
+            headerContent = headerContent,
             onEditExercise = onEditExercise,
             onMoveExercise = onMoveExercise,
             onArchiveExercise = onArchiveExercise,
@@ -330,10 +339,12 @@ private fun WeightliftingContent(
 
         WeightliftingTab.History -> HistoryTab(
             state = state,
+            headerContent = headerContent,
             onLoadHistory = onLoadHistory
         )
 
         WeightliftingTab.Settings -> SettingsTab(
+            headerContent = headerContent,
             settings = state.settings,
             mutationInProgress = state.mutationInProgress != null,
             onSave = onSaveSettings
@@ -342,8 +353,51 @@ private fun WeightliftingContent(
 }
 
 @Composable
+private fun WeightliftingScrollableHeader(
+    state: WeightliftingUiState,
+    keepScreenOn: Boolean,
+    onKeepScreenOnChanged: (Boolean) -> Unit,
+    onCompleteScheduledWorkout: () -> Unit,
+    onTabSelected: (WeightliftingTab) -> Unit
+) {
+    Column {
+        if (WeightliftingPresentation.isScheduledFitnessContext(state.fitnessScheduledWorkoutId)) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = onCompleteScheduledWorkout,
+                enabled = state.mutationInProgress == null,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (state.mutationInProgress == WeightliftingMutationKeys.FitnessComplete) {
+                        "Finishing"
+                    } else {
+                        "Finish Workout"
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        KeepScreenOnToggle(
+            checked = keepScreenOn,
+            onCheckedChange = onKeepScreenOnChanged
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        WeightliftingTabs(
+            selectedTab = state.selectedTab,
+            onTabSelected = onTabSelected
+        )
+    }
+}
+
+@Composable
 private fun WeeklyGridTab(
     state: WeightliftingUiState,
+    headerContent: @Composable () -> Unit,
     onPreviousWeek: () -> Unit,
     onNextWeek: () -> Unit,
     onCurrentWeek: () -> Unit,
@@ -352,49 +406,55 @@ private fun WeeklyGridTab(
     onLoadHistory: (String) -> Unit
 ) {
     val grid = state.grid
-    WeekNavigation(
-        state = state,
-        onPreviousWeek = onPreviousWeek,
-        onNextWeek = onNextWeek,
-        onCurrentWeek = onCurrentWeek,
-        onRefresh = onRefresh
-    )
-    Spacer(modifier = Modifier.height(12.dp))
-
-    if (grid == null) {
-        LoadingState()
-        return
-    }
-
-    if (!WeightliftingPresentation.hasExactlyThreeDays(grid)) {
-        ErrorPanel("Weightlifting settings must contain exactly three workout days.")
-        return
-    }
-
-    if (grid.exercises.isEmpty()) {
-        EmptyPanel("No exercises yet. Add an exercise to start tracking workouts.")
-        return
-    }
-
     val scrollState = rememberScrollState()
-    Row(modifier = Modifier.fillMaxWidth()) {
-        GridHeaderCell("Exercise", width = WeightliftingGridLayout.ExerciseColumnWidth)
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(scrollState)
-        ) {
-            grid.days.forEach { day ->
-                GridHeaderCell(WeightliftingPresentation.dayHeader(day), width = WeightliftingGridLayout.DayColumnWidth)
-            }
-        }
-    }
-    Spacer(modifier = Modifier.height(8.dp))
 
     LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(bottom = 80.dp)
     ) {
+        item { headerContent() }
+        item {
+            WeekNavigation(
+                state = state,
+                onPreviousWeek = onPreviousWeek,
+                onNextWeek = onNextWeek,
+                onCurrentWeek = onCurrentWeek,
+                onRefresh = onRefresh
+            )
+        }
+        if (grid == null) {
+            item { LoadingState() }
+            return@LazyColumn
+        }
+
+        if (!WeightliftingPresentation.hasExactlyThreeDays(grid)) {
+            item { ErrorPanel("Weightlifting settings must contain exactly three workout days.") }
+            return@LazyColumn
+        }
+
+        if (grid.exercises.isEmpty()) {
+            item { EmptyPanel("No exercises yet. Add an exercise to start tracking workouts.") }
+            return@LazyColumn
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                GridHeaderCell("Exercise", width = WeightliftingGridLayout.ExerciseColumnWidth)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(scrollState)
+                ) {
+                    grid.days.forEach { day ->
+                        GridHeaderCell(
+                            WeightliftingPresentation.dayHeader(day),
+                            width = WeightliftingGridLayout.DayColumnWidth
+                        )
+                    }
+                }
+            }
+        }
         items(grid.exercises, key = { it.id }) { exercise ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 ExerciseNameCell(
@@ -560,6 +620,7 @@ private fun WorkoutCell(
 @Composable
 private fun ExerciseManagementTab(
     state: WeightliftingUiState,
+    headerContent: @Composable () -> Unit,
     onEditExercise: (WeightliftingExercise?) -> Unit,
     onMoveExercise: (String, Int) -> Unit,
     onArchiveExercise: (String) -> Unit,
@@ -568,9 +629,11 @@ private fun ExerciseManagementTab(
 ) {
     val exercises = state.grid?.exercises.orEmpty()
     LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 80.dp)
     ) {
+        item { headerContent() }
         item {
             Text("Active Exercises", style = MaterialTheme.typography.titleLarge)
         }
@@ -693,6 +756,7 @@ private fun ExerciseCard(
 @Composable
 private fun HistoryTab(
     state: WeightliftingUiState,
+    headerContent: @Composable () -> Unit,
     onLoadHistory: (String) -> Unit
 ) {
     val exercises = state.grid?.exercises.orEmpty()
@@ -702,7 +766,12 @@ private fun HistoryTab(
         ?.filter { it.completed }
         ?.asReversed()
         .orEmpty()
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 80.dp)
+    ) {
+        item { headerContent() }
         item {
             Text("Exercise History", style = MaterialTheme.typography.titleLarge)
             if (exercises.isNotEmpty()) {
@@ -854,12 +923,20 @@ private fun WeightProgressChart(series: List<WeightliftingHistoryPoint>, unit: S
 
 @Composable
 private fun SettingsTab(
+    headerContent: @Composable () -> Unit,
     settings: WeightliftingSettings?,
     mutationInProgress: Boolean,
     onSave: (WeightliftingSettingsUpdateRequest) -> Unit
 ) {
     if (settings == null) {
-        LoadingState()
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 80.dp)
+        ) {
+            item { headerContent() }
+            item { LoadingState() }
+        }
         return
     }
     var unit by remember(settings) { mutableStateOf(settings.weightUnit) }
@@ -874,7 +951,12 @@ private fun SettingsTab(
         )
     }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 80.dp)
+    ) {
+        item { headerContent() }
         item { Text("Settings", style = MaterialTheme.typography.titleLarge) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -139,11 +140,13 @@ fun FitnessScreen(
                     } else {
                         null
                     }
-                    WeightliftingScreen(
-                        fitnessScheduledWorkoutId = scheduledContext?.scheduledWorkoutId,
-                        scheduledDate = scheduledContext?.scheduledDate,
-                        onScheduledWorkoutCompleted = onCompleted
-                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        WeightliftingScreen(
+                            fitnessScheduledWorkoutId = scheduledContext?.scheduledWorkoutId,
+                            scheduledDate = scheduledContext?.scheduledDate,
+                            onScheduledWorkoutCompleted = onCompleted
+                        )
+                    }
                 }
                 FitnessActivityTab.Running -> RunningContent(
                     state = state,
