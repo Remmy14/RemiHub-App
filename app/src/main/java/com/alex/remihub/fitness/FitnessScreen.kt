@@ -120,59 +120,59 @@ fun FitnessScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            state.historicalEfforts?.let { historical ->
+            val historicalEfforts = state.historicalEfforts
+            if (historicalEfforts != null) {
                 HistoricalEffortsContent(
-                    historical = historical,
+                    historical = historicalEfforts,
                     onBack = viewModel::closeHistoricalEfforts,
                     onLimitSelected = viewModel::selectHistoricalEffortsLimit,
                     onMetricSelected = viewModel::selectHistoricalMetric,
                     onRetry = viewModel::retryHistoricalEfforts,
                     modifier = Modifier.weight(1f)
                 )
-                return@Column
-            }
-
-            when (state.selectedActivityTab) {
-                FitnessActivityTab.Today -> FitnessTodayContent(
-                    state = state,
-                    onPreviousDay = viewModel::previousDay,
-                    onNextDay = viewModel::nextDay,
-                    onToday = viewModel::today,
-                    onRefresh = { viewModel.refresh() },
-                    onStartScheduledLifting = viewModel::startScheduledLifting,
-                    onStartRunning = viewModel::openRunningCompletion,
-                    onOpenHistoricalEfforts = viewModel::openHistoricalEfforts,
-                    onSkip = viewModel::confirmSkip
-                )
-                FitnessActivityTab.Weightlifting -> {
-                    val scheduledContext = state.scheduledLiftingContext
-                    val onCompleted: (() -> Unit)? = if (scheduledContext != null) {
-                        {
-                            viewModel.completeScheduledLiftingHandoff()
-                            onScheduledLiftingCompleted()
+            } else {
+                when (state.selectedActivityTab) {
+                    FitnessActivityTab.Today -> FitnessTodayContent(
+                        state = state,
+                        onPreviousDay = viewModel::previousDay,
+                        onNextDay = viewModel::nextDay,
+                        onToday = viewModel::today,
+                        onRefresh = { viewModel.refresh() },
+                        onStartScheduledLifting = viewModel::startScheduledLifting,
+                        onStartRunning = viewModel::openRunningCompletion,
+                        onOpenHistoricalEfforts = viewModel::openHistoricalEfforts,
+                        onSkip = viewModel::confirmSkip
+                    )
+                    FitnessActivityTab.Weightlifting -> {
+                        val scheduledContext = state.scheduledLiftingContext
+                        val onCompleted: (() -> Unit)? = if (scheduledContext != null) {
+                            {
+                                viewModel.completeScheduledLiftingHandoff()
+                                onScheduledLiftingCompleted()
+                            }
+                        } else {
+                            null
                         }
-                    } else {
-                        null
+                        Box(modifier = Modifier.weight(1f)) {
+                            WeightliftingScreen(
+                                fitnessScheduledWorkoutId = scheduledContext?.scheduledWorkoutId,
+                                scheduledDate = scheduledContext?.scheduledDate,
+                                onScheduledWorkoutCompleted = onCompleted
+                            )
+                        }
                     }
-                    Box(modifier = Modifier.weight(1f)) {
-                        WeightliftingScreen(
-                            fitnessScheduledWorkoutId = scheduledContext?.scheduledWorkoutId,
-                            scheduledDate = scheduledContext?.scheduledDate,
-                            onScheduledWorkoutCompleted = onCompleted
-                        )
-                    }
+                    FitnessActivityTab.Running -> RunningContent(
+                        state = state,
+                        onPreviousWeek = viewModel::previousRunningWeek,
+                        onNextWeek = viewModel::nextRunningWeek,
+                        onCurrentWeek = viewModel::currentRunningWeek,
+                        onRefresh = { viewModel.refresh() },
+                        onSelectWorkout = viewModel::selectRunningWorkout,
+                        onStartRunning = viewModel::openRunningCompletion,
+                        onOpenHistoricalEfforts = viewModel::openHistoricalEfforts,
+                        onSkip = viewModel::confirmSkip
+                    )
                 }
-                FitnessActivityTab.Running -> RunningContent(
-                    state = state,
-                    onPreviousWeek = viewModel::previousRunningWeek,
-                    onNextWeek = viewModel::nextRunningWeek,
-                    onCurrentWeek = viewModel::currentRunningWeek,
-                    onRefresh = { viewModel.refresh() },
-                    onSelectWorkout = viewModel::selectRunningWorkout,
-                    onStartRunning = viewModel::openRunningCompletion,
-                    onOpenHistoricalEfforts = viewModel::openHistoricalEfforts,
-                    onSkip = viewModel::confirmSkip
-                )
             }
         }
     }
@@ -593,74 +593,72 @@ private fun HistoricalEffortsContent(
         }
         if (historical.isInitialLoading && data == null) {
             item { LoadingState("Loading Historical Efforts") }
-            return@LazyColumn
-        }
-        if (historical.errorMessage != null && data == null) {
+        } else if (historical.errorMessage != null && data == null) {
             item {
                 RetryState(
                     message = "Unable to load Historical Efforts.",
                     onRetry = onRetry
                 )
             }
-            return@LazyColumn
-        }
-        data?.let { loaded ->
-            item {
-                Text(
-                    text = HistoricalEffortsPresentation.effortCountLabel(loaded.totalEfforts),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f)
-                )
-            }
-            item {
-                HistoricalRangeSelector(
-                    selectedLimit = historical.limit,
-                    refreshing = historical.isRefreshing,
-                    onLimitSelected = onLimitSelected
-                )
-            }
-            if (selectedMetric != null) {
-                item {
-                    HistoricalMetricSelector(
-                        metrics = loaded.metrics,
-                        selectedMetricKey = selectedMetric.key,
-                        onMetricSelected = onMetricSelected
-                    )
-                }
-                item {
-                    HistoricalSummary(
-                        summaries = HistoricalEffortsPresentation.summaries(loaded, selectedMetric)
-                    )
-                }
-                item {
-                    HistoricalTrendChart(
-                        data = HistoricalEffortsPresentation.chartData(
-                            loaded.efforts,
-                            selectedMetric.key
-                        ),
-                        metricFormat = selectedMetric.format
-                    )
-                }
-                items(
-                    HistoricalEffortsPresentation.effortListItems(
-                        effortsNewestFirst = loaded.efforts,
-                        metrics = loaded.metrics,
-                        selectedMetric = selectedMetric
-                    ),
-                    key = { it.scheduledWorkoutId }
-                ) { item ->
-                    HistoricalEffortRow(item)
-                }
-            } else {
-                item { EmptyState("No historical metrics available.") }
-            }
-            historical.errorMessage?.let {
+        } else {
+            data?.let { loaded ->
                 item {
                     Text(
-                        text = it,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
+                        text = HistoricalEffortsPresentation.effortCountLabel(loaded.totalEfforts),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f)
                     )
+                }
+                item {
+                    HistoricalRangeSelector(
+                        selectedLimit = historical.limit,
+                        refreshing = historical.isRefreshing,
+                        onLimitSelected = onLimitSelected
+                    )
+                }
+                if (selectedMetric != null) {
+                    item {
+                        HistoricalMetricSelector(
+                            metrics = loaded.metrics,
+                            selectedMetricKey = selectedMetric.key,
+                            onMetricSelected = onMetricSelected
+                        )
+                    }
+                    item {
+                        HistoricalSummary(
+                            summaries = HistoricalEffortsPresentation.summaries(loaded, selectedMetric)
+                        )
+                    }
+                    item {
+                        HistoricalTrendChart(
+                            data = HistoricalEffortsPresentation.chartData(
+                                loaded.efforts,
+                                selectedMetric.key
+                            ),
+                            metricFormat = selectedMetric.format
+                        )
+                    }
+                    items(
+                        HistoricalEffortsPresentation.effortListItems(
+                            effortsNewestFirst = loaded.efforts,
+                            metrics = loaded.metrics,
+                            selectedMetric = selectedMetric
+                        ),
+                        key = { it.scheduledWorkoutId }
+                    ) { item ->
+                        HistoricalEffortRow(item)
+                    }
+                } else {
+                    item { EmptyState("No historical metrics available.") }
+                }
+                historical.errorMessage?.let {
+                    item {
+                        Text(
+                            text = it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
         }
@@ -734,74 +732,78 @@ private fun HistoricalTrendChart(data: HistoricalChartData, metricFormat: String
             Text("Trend", style = MaterialTheme.typography.titleMedium)
             if (validPoints.isEmpty()) {
                 Text("No values for this metric.")
-                return@Column
-            }
-            val lineColor = MaterialTheme.colorScheme.primary
-            val pointColor = MaterialTheme.colorScheme.primary
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(190.dp)
-            ) {
-                val decimalValues = validPoints.map { requireNotNull(it.value) }
-                val values = decimalValues.map { it.toFloat() }
-                val minDecimal = decimalValues.minOrNull() ?: BigDecimal.ZERO
-                val maxDecimal = decimalValues.maxOrNull() ?: BigDecimal.ZERO
-                val minValue = minDecimal.toFloat()
-                val maxValue = maxDecimal.toFloat()
-                val range = max(1f, maxValue - minValue)
-                val left = 44.dp.toPx()
-                val right = size.width - 12.dp.toPx()
-                val top = 12.dp.toPx()
-                val bottom = size.height - 34.dp.toPx()
-                val chartWidth = right - left
-                val chartHeight = bottom - top
-                val gridColor = Color.LightGray
-                repeat(4) { index ->
-                    val y = top + (index / 3f) * chartHeight
-                    drawLine(gridColor, Offset(left, y), Offset(right, y), strokeWidth = 1.dp.toPx())
-                }
-                fun offsetFor(point: HistoricalChartPoint): Offset {
-                    val value = requireNotNull(point.value).toFloat()
-                    val x = if (data.points.size <= 1) {
-                        left + chartWidth / 2f
-                    } else {
-                        left + (point.effortIndex.toFloat() / data.points.lastIndex.toFloat()) * chartWidth
+            } else {
+                val lineColor = MaterialTheme.colorScheme.primary
+                val pointColor = MaterialTheme.colorScheme.primary
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(190.dp)
+                ) {
+                    val decimalValues = validPoints.map { requireNotNull(it.value) }
+                    val minDecimal = decimalValues.minOrNull() ?: BigDecimal.ZERO
+                    val maxDecimal = decimalValues.maxOrNull() ?: BigDecimal.ZERO
+                    val minValue = minDecimal.toFloat()
+                    val maxValue = maxDecimal.toFloat()
+                    val range = max(1f, maxValue - minValue)
+                    val left = 44.dp.toPx()
+                    val right = size.width - 12.dp.toPx()
+                    val top = 12.dp.toPx()
+                    val bottom = size.height - 34.dp.toPx()
+                    val chartWidth = right - left
+                    val chartHeight = bottom - top
+                    val gridColor = Color.LightGray
+                    repeat(4) { index ->
+                        val y = top + (index / 3f) * chartHeight
+                        drawLine(gridColor, Offset(left, y), Offset(right, y), strokeWidth = 1.dp.toPx())
                     }
-                    val y = bottom - ((value - minValue) / range) * chartHeight
-                    return Offset(x, y)
-                }
-                data.segments.forEach { segment ->
-                    val offsets = segment.points.map(::offsetFor)
-                    offsets.zipWithNext().forEach { (start, end) ->
-                        drawLine(lineColor, start, end, strokeWidth = 3.dp.toPx())
+                    fun offsetFor(point: HistoricalChartPoint): Offset {
+                        val value = requireNotNull(point.value).toFloat()
+                        val x = if (data.points.size <= 1) {
+                            left + chartWidth / 2f
+                        } else {
+                            left + (point.effortIndex.toFloat() / data.points.lastIndex.toFloat()) * chartWidth
+                        }
+                        val y = bottom - ((value - minValue) / range) * chartHeight
+                        return Offset(x, y)
                     }
-                    offsets.forEach { point ->
-                        drawCircle(pointColor, radius = 4.dp.toPx(), center = point)
+                    data.segments.forEach { segment ->
+                        val offsets = segment.points.map(::offsetFor)
+                        offsets.zipWithNext().forEach { (start, end) ->
+                            drawLine(lineColor, start, end, strokeWidth = 3.dp.toPx())
+                        }
+                        offsets.forEach { point ->
+                            drawCircle(pointColor, radius = 4.dp.toPx(), center = point)
+                        }
                     }
-                }
-                val paint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.DKGRAY
-                    textSize = 11.dp.toPx()
-                    isAntiAlias = true
-                }
-                drawContext.canvas.nativeCanvas.drawText(
-                    HistoricalEffortsPresentation.formatMetricValue(maxDecimal, metricFormat),
-                    0f,
-                    top + 8.dp.toPx(),
-                    paint
-                )
-                drawContext.canvas.nativeCanvas.drawText(
-                    HistoricalEffortsPresentation.formatMetricValue(minDecimal, metricFormat),
-                    0f,
-                    bottom,
-                    paint
-                )
-                data.points.firstOrNull()?.let {
-                    drawContext.canvas.nativeCanvas.drawText(it.dateLabel, left, size.height - 4.dp.toPx(), paint)
-                }
-                data.points.lastOrNull()?.let {
-                    drawContext.canvas.nativeCanvas.drawText(it.dateLabel, right - 44.dp.toPx(), size.height - 4.dp.toPx(), paint)
+                    val paint = android.graphics.Paint().apply {
+                        color = android.graphics.Color.DKGRAY
+                        textSize = 11.dp.toPx()
+                        isAntiAlias = true
+                    }
+                    drawContext.canvas.nativeCanvas.drawText(
+                        HistoricalEffortsPresentation.formatMetricValue(maxDecimal, metricFormat),
+                        0f,
+                        top + 8.dp.toPx(),
+                        paint
+                    )
+                    drawContext.canvas.nativeCanvas.drawText(
+                        HistoricalEffortsPresentation.formatMetricValue(minDecimal, metricFormat),
+                        0f,
+                        bottom,
+                        paint
+                    )
+                    data.points.firstOrNull()?.let {
+                        drawContext.canvas.nativeCanvas.drawText(it.dateLabel, left, size.height - 4.dp.toPx(), paint)
+                    }
+                    data.points.lastOrNull()?.let {
+                        drawContext.canvas.nativeCanvas.drawText(
+                            it.dateLabel,
+                            right - 44.dp.toPx(),
+                            size.height - 4.dp.toPx(),
+                            paint
+                        )
+                    }
                 }
             }
         }
