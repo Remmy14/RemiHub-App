@@ -15,6 +15,7 @@ data class FitnessErrorResponse(
 object FitnessWorkoutTypes {
     const val Running = "RUNNING"
     const val Lifting = "LIFTING"
+    const val Cycling = "CYCLING"
 }
 
 object FitnessScheduledWorkoutStatuses {
@@ -41,6 +42,8 @@ data class FitnessScheduledWorkout(
     val recurringSeriesId: String? = null,
     @SerializedName("planned_distance_miles")
     val plannedDistanceMiles: BigDecimal? = null,
+    @SerializedName("planned_duration_seconds")
+    val plannedDurationSeconds: Int? = null,
     @SerializedName("workout_name")
     val workoutName: String = "",
     val type: String = "",
@@ -49,6 +52,8 @@ data class FitnessScheduledWorkout(
     val runningResult: FitnessRunningResult? = null,
     @SerializedName("lifting_result")
     val liftingResult: FitnessLiftingResult? = null,
+    @SerializedName("cycling_result")
+    val cyclingResult: FitnessCyclingResult? = null,
     @SerializedName("created_at")
     val createdAt: String? = null,
     @SerializedName("updated_at")
@@ -163,6 +168,74 @@ data class FitnessLiftingResultEntry(
     val updatedAt: String? = null
 )
 
+data class FitnessCyclingResult(
+    @SerializedName("planned_duration_seconds")
+    val plannedDurationSeconds: Int? = null,
+    @SerializedName("external_provider")
+    val externalProvider: String? = null,
+    @SerializedName("external_activity_id")
+    val externalActivityId: String? = null,
+    @SerializedName("external_activity_uuid")
+    val externalActivityUuid: String? = null,
+    @SerializedName("external_activity_name")
+    val externalActivityName: String? = null,
+    @SerializedName("external_activity_type_key")
+    val externalActivityTypeKey: String? = null,
+    @SerializedName("external_manufacturer")
+    val externalManufacturer: String? = null,
+    @SerializedName("start_time_local")
+    val startTimeLocal: String? = null,
+    @SerializedName("duration_seconds")
+    val durationSeconds: Int? = null,
+    @SerializedName("moving_duration_seconds")
+    val movingDurationSeconds: Int? = null,
+    @SerializedName("completed_distance_miles")
+    val completedDistanceMiles: BigDecimal? = null,
+    val calories: BigDecimal? = null,
+    @SerializedName("average_power_watts")
+    val averagePowerWatts: BigDecimal? = null,
+    @SerializedName("max_power_watts")
+    val maxPowerWatts: BigDecimal? = null,
+    @SerializedName("normalized_power_watts")
+    val normalizedPowerWatts: BigDecimal? = null,
+    @SerializedName("average_cadence_rpm")
+    val averageCadenceRpm: BigDecimal? = null,
+    @SerializedName("max_cadence_rpm")
+    val maxCadenceRpm: BigDecimal? = null,
+    @SerializedName("average_hr")
+    val averageHr: BigDecimal? = null,
+    @SerializedName("max_hr")
+    val maxHr: BigDecimal? = null,
+    @SerializedName("hr_zone_1_seconds")
+    val hrZone1Seconds: Int? = null,
+    @SerializedName("hr_zone_2_seconds")
+    val hrZone2Seconds: Int? = null,
+    @SerializedName("hr_zone_3_seconds")
+    val hrZone3Seconds: Int? = null,
+    @SerializedName("hr_zone_4_seconds")
+    val hrZone4Seconds: Int? = null,
+    @SerializedName("hr_zone_5_seconds")
+    val hrZone5Seconds: Int? = null,
+    @SerializedName("aerobic_training_effect")
+    val aerobicTrainingEffect: BigDecimal? = null,
+    @SerializedName("anaerobic_training_effect")
+    val anaerobicTrainingEffect: BigDecimal? = null,
+    @SerializedName("training_load")
+    val trainingLoad: BigDecimal? = null,
+    @SerializedName("training_effect_label")
+    val trainingEffectLabel: String? = null,
+    @SerializedName("resistance_min")
+    val resistanceMin: BigDecimal? = null,
+    @SerializedName("resistance_avg")
+    val resistanceAvg: BigDecimal? = null,
+    @SerializedName("resistance_max")
+    val resistanceMax: BigDecimal? = null,
+    @SerializedName("created_at")
+    val createdAt: String? = null,
+    @SerializedName("updated_at")
+    val updatedAt: String? = null
+)
+
 data class FitnessWorkoutCompleteRequest(
     val running: FitnessRunningCompletionRequest? = null
 )
@@ -216,7 +289,9 @@ data class HistoricalWorkoutSummary(
     @SerializedName("workout_name")
     val workoutName: String = "",
     @SerializedName("planned_distance_miles")
-    val plannedDistanceMiles: BigDecimal? = null
+    val plannedDistanceMiles: BigDecimal? = null,
+    @SerializedName("planned_duration_seconds")
+    val plannedDurationSeconds: Int? = null
 )
 
 data class HistoricalMetricDefinition(

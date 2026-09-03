@@ -120,6 +120,35 @@ class FitnessPresentationTest {
     }
 
     @Test
+    fun sameDateStaleLoadGenerationCannotOverwriteAuthoritativeCyclingMutationState() {
+        val date = LocalDate.of(2026, 9, 2)
+        val olderPlanned = workout(
+            id = "ride-1",
+            type = FitnessWorkoutTypes.Cycling,
+            status = FitnessScheduledWorkoutStatuses.Planned,
+            scheduledDate = "2026-09-02"
+        ).copy(plannedDurationSeconds = 1200)
+        val completed = olderPlanned.copy(
+            status = FitnessScheduledWorkoutStatuses.Completed,
+            cyclingResult = FitnessCyclingResult(durationSeconds = 1212)
+        )
+        val stateAfterMutation = FitnessUiState(
+            selectedDate = date,
+            workouts = listOf(olderPlanned)
+        ).withReconciledWorkout(completed)
+
+        val ignoredOldLoad = stateAfterMutation.withDateLoadSuccessIfCurrent(
+            date = date,
+            loadedWorkouts = listOf(olderPlanned),
+            responseGeneration = 1,
+            currentGeneration = 2
+        )
+
+        assertEquals(FitnessScheduledWorkoutStatuses.Completed, ignoredOldLoad.workouts.single().status)
+        assertEquals(1212, ignoredOldLoad.workouts.single().cyclingResult!!.durationSeconds)
+    }
+
+    @Test
     fun runningFilterIncludesRunningAndPreservesStatuses() {
         val plannedRun = workout(
             id = "run-planned",
@@ -225,18 +254,47 @@ class FitnessPresentationTest {
     }
 
     @Test
-    fun onlyPlannedRunningAndLiftingAreExecutable() {
+    fun onlyPlannedRunningLiftingAndCyclingAreExecutable() {
         val plannedRun = workout(type = FitnessWorkoutTypes.Running, status = FitnessScheduledWorkoutStatuses.Planned)
         val plannedLift = workout(type = FitnessWorkoutTypes.Lifting, status = FitnessScheduledWorkoutStatuses.Planned)
+        val plannedRide = workout(type = FitnessWorkoutTypes.Cycling, status = FitnessScheduledWorkoutStatuses.Planned)
         val completedRun = workout(type = FitnessWorkoutTypes.Running, status = FitnessScheduledWorkoutStatuses.Completed)
         val skippedLift = workout(type = FitnessWorkoutTypes.Lifting, status = FitnessScheduledWorkoutStatuses.Skipped)
         val rescheduledLift = workout(type = FitnessWorkoutTypes.Lifting, status = FitnessScheduledWorkoutStatuses.Rescheduled)
 
         assertTrue(FitnessPresentation.canExecute(plannedRun))
         assertTrue(FitnessPresentation.canExecute(plannedLift))
+        assertTrue(FitnessPresentation.canExecute(plannedRide))
         assertFalse(FitnessPresentation.canExecute(completedRun))
         assertFalse(FitnessPresentation.canExecute(skippedLift))
         assertFalse(FitnessPresentation.canExecute(rescheduledLift))
+    }
+
+    @Test
+    fun garminCompletionIsEnabledForRunningAndCyclingOnly() {
+        val plannedRun = workout(type = FitnessWorkoutTypes.Running, status = FitnessScheduledWorkoutStatuses.Planned)
+        val plannedRide = workout(type = FitnessWorkoutTypes.Cycling, status = FitnessScheduledWorkoutStatuses.Planned)
+        val plannedLift = workout(type = FitnessWorkoutTypes.Lifting, status = FitnessScheduledWorkoutStatuses.Planned)
+        val completedRide = workout(type = FitnessWorkoutTypes.Cycling, status = FitnessScheduledWorkoutStatuses.Completed)
+
+        assertTrue(FitnessPresentation.canCompleteWithGarmin(plannedRun))
+        assertTrue(FitnessPresentation.canCompleteWithGarmin(plannedRide))
+        assertFalse(FitnessPresentation.canCompleteWithGarmin(plannedLift))
+        assertFalse(FitnessPresentation.canCompleteWithGarmin(completedRide))
+    }
+
+    @Test
+    fun plannedTargetsKeepRunningDistanceAndCyclingDurationSeparate() {
+        val plannedRun = workout(type = FitnessWorkoutTypes.Running, status = FitnessScheduledWorkoutStatuses.Planned)
+            .copy(plannedDistanceMiles = BigDecimal("3.00"))
+        val plannedRide = workout(type = FitnessWorkoutTypes.Cycling, status = FitnessScheduledWorkoutStatuses.Planned)
+            .copy(plannedDistanceMiles = null, plannedDurationSeconds = 1200)
+
+        assertEquals("Planned distance: 3 mi", FitnessPresentation.plannedTargetLabel(plannedRun))
+        assertEquals("Planned: 20 min", FitnessPresentation.plannedTargetLabel(plannedRide))
+        val rideTarget = requireNotNull(FitnessPresentation.plannedTargetLabel(plannedRide))
+        assertFalse(Regex("""\bmi\b""").containsMatchIn(rideTarget))
+        assertFalse(rideTarget.contains("distance"))
     }
 
     @Test
@@ -334,6 +392,33 @@ class FitnessPresentationTest {
     }
 
     @Test
+    fun garminCompletedCyclingResultInstallsAuthoritativeWorkoutAndClearsDialogs() {
+        val plannedRide = workout(
+            id = "ride-1",
+            type = FitnessWorkoutTypes.Cycling,
+            status = FitnessScheduledWorkoutStatuses.Planned
+        ).copy(plannedDurationSeconds = 1200)
+        val completedRide = plannedRide.copy(
+            status = FitnessScheduledWorkoutStatuses.Completed,
+            cyclingResult = FitnessCyclingResult(durationSeconds = 1212, externalProvider = "GARMIN")
+        )
+        val state = FitnessUiState(
+            workouts = listOf(plannedRide),
+            garminCompletion = FitnessGarminCompletionUiState(
+                scheduledWorkoutId = plannedRide.id,
+                workout = plannedRide,
+                status = FitnessGarminUiStatuses.Lookup
+            )
+        )
+
+        val completed = state.withGarminCompleted(completedRide)
+
+        assertEquals(FitnessScheduledWorkoutStatuses.Completed, completed.workouts.single().status)
+        assertEquals("GARMIN", completed.workouts.single().cyclingResult!!.externalProvider)
+        assertNull(completed.garminCompletion)
+    }
+
+    @Test
     fun successfulMutationRefreshFailurePreservesAuthoritativeResult() {
         val plannedLift = workout(
             id = "lift-1",
@@ -418,10 +503,36 @@ class FitnessPresentationTest {
         assertEquals("run-1", noMatch.garminCompletion!!.scheduledWorkoutId)
         assertEquals(FitnessGarminUiStatuses.NoMatch, noMatch.garminCompletion!!.status)
 
-        val error = state.withGarminError(plannedRun, FitnessPresentation.garminRecoverableErrorMessage())
+        val error = state.withGarminError(plannedRun, FitnessPresentation.garminRecoverableErrorMessage(plannedRun))
         assertEquals("run-1", error.garminCompletion!!.scheduledWorkoutId)
         assertEquals(FitnessGarminUiStatuses.Error, error.garminCompletion!!.status)
         assertEquals("Couldn't retrieve this run from Garmin.", error.garminCompletion!!.message)
+    }
+
+    @Test
+    fun cyclingGarminRecoverableStatesKeepScheduledWorkoutId() {
+        val plannedRide = workout(
+            id = "ride-1",
+            type = FitnessWorkoutTypes.Cycling,
+            status = FitnessScheduledWorkoutStatuses.Planned
+        )
+        val state = FitnessUiState(workouts = listOf(plannedRide), isInitialLoading = false)
+
+        val noMatch = state.withGarminNoMatch(plannedRide)
+        assertEquals("ride-1", noMatch.garminCompletion!!.scheduledWorkoutId)
+        assertEquals(FitnessGarminUiStatuses.NoMatch, noMatch.garminCompletion!!.status)
+        assertEquals("No Garmin cycling activity found for this workout.", noMatch.garminCompletion!!.message)
+
+        val ambiguous = state.withGarminAmbiguous(
+            plannedRide,
+            listOf(FitnessGarminActivityCandidate(activityId = "ride-activity-1"))
+        )
+        assertEquals("ride-1", ambiguous.garminCompletion!!.scheduledWorkoutId)
+        assertEquals(FitnessGarminUiStatuses.AmbiguousMatch, ambiguous.garminCompletion!!.status)
+        assertNull(ambiguous.garminCompletion!!.selectedActivityId)
+
+        val selected = ambiguous.withSelectedGarminCandidate("ride-activity-1")
+        assertEquals("ride-activity-1", selected.garminCompletion!!.selectedActivityId)
     }
 
     @Test
@@ -450,7 +561,7 @@ class FitnessPresentationTest {
     }
 
     @Test
-    fun garminDialogClearsWhenWorkoutDisappearsOrStopsBeingPlannedRunning() {
+    fun garminDialogClearsWhenWorkoutDisappearsOrStopsBeingGarminCompletable() {
         val plannedRun = workout(
             id = "run-1",
             type = FitnessWorkoutTypes.Running,
@@ -471,6 +582,28 @@ class FitnessPresentationTest {
                 listOf(plannedRun.copy(type = FitnessWorkoutTypes.Lifting))
             ).garminCompletion
         )
+    }
+
+    @Test
+    fun cyclingGarminDialogSurvivesWhilePlannedAndClearsWhenCompleted() {
+        val plannedRide = workout(
+            id = "ride-1",
+            type = FitnessWorkoutTypes.Cycling,
+            status = FitnessScheduledWorkoutStatuses.Planned
+        )
+        val base = FitnessUiState(workouts = listOf(plannedRide)).withGarminAmbiguous(
+            plannedRide,
+            listOf(FitnessGarminActivityCandidate(activityId = "activity-1"))
+        ).withSelectedGarminCandidate("activity-1")
+
+        val stillPlanned = base.withDateLoadSuccess(base.selectedDate, listOf(plannedRide))
+        val completed = base.withDateLoadSuccess(
+            base.selectedDate,
+            listOf(plannedRide.copy(status = FitnessScheduledWorkoutStatuses.Completed))
+        )
+
+        assertEquals("activity-1", stillPlanned.garminCompletion!!.selectedActivityId)
+        assertNull(completed.garminCompletion)
     }
 
     @Test
@@ -598,6 +731,61 @@ class FitnessPresentationTest {
         assertEquals("30:00", metrics["Duration"])
         assertFalse(metrics.containsKey("Average HR"))
         assertFalse(metrics.containsValue("0 bpm"))
+    }
+
+    @Test
+    fun cyclingDetailPresentationFormatsAvailableMetricsAndOmitsMissingValues() {
+        val completedRide = workout(
+            type = FitnessWorkoutTypes.Cycling,
+            status = FitnessScheduledWorkoutStatuses.Completed
+        ).copy(
+            cyclingResult = FitnessCyclingResult(
+                plannedDurationSeconds = 1200,
+                durationSeconds = 1212,
+                movingDurationSeconds = 1201,
+                completedDistanceMiles = BigDecimal("8.60"),
+                averagePowerWatts = BigDecimal("125"),
+                maxPowerWatts = BigDecimal("220"),
+                normalizedPowerWatts = BigDecimal("132"),
+                averageCadenceRpm = BigDecimal("82"),
+                averageHr = BigDecimal("148"),
+                trainingLoad = BigDecimal("41.4"),
+                resistanceAvg = BigDecimal("39.49"),
+                externalActivityTypeKey = "indoor_cycling",
+                startTimeLocal = "2026-09-02 07:10:00"
+            )
+        )
+
+        val metrics = FitnessPresentation.cyclingDetailSections(completedRide)
+            .flatMap { it.metrics }
+            .associate { it.label to it.value }
+
+        assertEquals("20 min", metrics["Planned duration"])
+        assertEquals("20:12", metrics["Duration"])
+        assertEquals("20:01", metrics["Moving duration"])
+        assertEquals("8.6 mi", metrics["Distance"])
+        assertEquals("125 W", metrics["Average power"])
+        assertEquals("220 W", metrics["Max power"])
+        assertEquals("132 W", metrics["Normalized power"])
+        assertEquals("82 rpm", metrics["Average cadence"])
+        assertEquals("148 bpm", metrics["Average HR"])
+        assertEquals("41.4", metrics["Training load"])
+        assertEquals("39.5", metrics["Average resistance"])
+        assertEquals("Indoor Cycling", metrics["Activity type"])
+        assertFalse(metrics.containsKey("Max cadence"))
+        assertFalse(metrics.containsValue("0 rpm"))
+    }
+
+    @Test
+    fun pelotonDisplayUsesManufacturerMetadataOnly() {
+        val pelotonRide = FitnessCyclingResult(
+            externalActivityName = "18 min Just Ride",
+            externalManufacturer = "PELOTON"
+        )
+        val unnamedManufacturer = pelotonRide.copy(externalManufacturer = null)
+
+        assertEquals("Peloton", FitnessPresentation.externalManufacturerLabel(pelotonRide.externalManufacturer))
+        assertNull(FitnessPresentation.externalManufacturerLabel(unnamedManufacturer.externalManufacturer))
     }
 
     @Test

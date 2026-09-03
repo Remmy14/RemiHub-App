@@ -61,7 +61,10 @@ object HistoricalEffortsPresentation {
     }
 
     fun canOpenHistoricalEffortsFromRunning(workout: FitnessScheduledWorkout): Boolean {
-        return workout.type == FitnessWorkoutTypes.Running &&
+        return (
+            workout.type == FitnessWorkoutTypes.Running ||
+                workout.type == FitnessWorkoutTypes.Cycling
+            ) &&
             workout.status == FitnessScheduledWorkoutStatuses.Completed
     }
 
@@ -167,6 +170,7 @@ object HistoricalEffortsPresentation {
             "MILES" -> "${formatDecimal(value, 2)} mi"
             "BPM" -> "${formatDecimal(value, 0)} bpm"
             "SPM" -> "${formatDecimal(value, 1)} spm"
+            "RPM" -> "${formatDecimal(value, 1)} rpm"
             "WATTS" -> "${formatDecimal(value, 0)} W"
             "METERS" -> "${formatDecimal(value, 2)} m"
             "DECIMAL" -> formatDecimal(value, 1)

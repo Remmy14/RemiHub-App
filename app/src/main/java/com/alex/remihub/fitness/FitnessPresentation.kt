@@ -55,7 +55,16 @@ object FitnessPresentation {
 
     fun canExecute(workout: FitnessScheduledWorkout): Boolean {
         return isPlanned(workout) &&
-            (workout.type == FitnessWorkoutTypes.Running || workout.type == FitnessWorkoutTypes.Lifting)
+            (
+                workout.type == FitnessWorkoutTypes.Running ||
+                    workout.type == FitnessWorkoutTypes.Lifting ||
+                    workout.type == FitnessWorkoutTypes.Cycling
+                )
+    }
+
+    fun canCompleteWithGarmin(workout: FitnessScheduledWorkout): Boolean {
+        return isPlanned(workout) &&
+            (workout.type == FitnessWorkoutTypes.Running || workout.type == FitnessWorkoutTypes.Cycling)
     }
 
     fun canLaunchScheduledLifting(
@@ -77,6 +86,7 @@ object FitnessPresentation {
         return when (type) {
             FitnessWorkoutTypes.Running -> "Running"
             FitnessWorkoutTypes.Lifting -> "Lifting"
+            FitnessWorkoutTypes.Cycling -> "Cycling"
             else -> type.ifBlank { "Workout" }
         }
     }
@@ -87,6 +97,14 @@ object FitnessPresentation {
 
     fun statusLabel(status: String): String {
         return status.lowercase().replaceFirstChar { it.uppercase() }
+    }
+
+    fun plannedTargetLabel(workout: FitnessScheduledWorkout): String? {
+        return when (workout.type) {
+            FitnessWorkoutTypes.Running -> formatDistance(workout.plannedDistanceMiles)?.let { "Planned distance: $it" }
+            FitnessWorkoutTypes.Cycling -> formatPlannedDuration(workout.plannedDurationSeconds)?.let { "Planned: $it" }
+            else -> null
+        }
     }
 
     fun formatDistance(value: BigDecimal?): String? {
@@ -119,6 +137,19 @@ object FitnessPresentation {
         } else {
             "%d:%02d".format(Locale.US, minutes, seconds)
         }
+    }
+
+    fun formatPlannedDuration(value: Int?): String? {
+        val totalSeconds = value ?: return null
+        if (totalSeconds < 0) return null
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        val parts = mutableListOf<String>()
+        if (hours > 0) parts += "$hours hr"
+        if (minutes > 0) parts += "$minutes min"
+        if (parts.isEmpty()) parts += "$seconds sec"
+        return parts.joinToString(" ")
     }
 
     fun formatAveragePace(durationSeconds: Int?, completedDistanceMiles: BigDecimal?): String? {
@@ -273,6 +304,70 @@ object FitnessPresentation {
         return sections
     }
 
+    fun cyclingDetailSections(workout: FitnessScheduledWorkout): List<FitnessRunDetailSection> {
+        val result = workout.cyclingResult ?: return emptyList()
+        val sections = mutableListOf<FitnessRunDetailSection>()
+
+        val performance = listOfNotNull(
+            formatPlannedDuration(result.plannedDurationSeconds)?.let { FitnessRunDetailMetric("Planned duration", it) },
+            formatDuration(result.durationSeconds)?.let { FitnessRunDetailMetric("Duration", it) },
+            formatDuration(result.movingDurationSeconds)?.let { FitnessRunDetailMetric("Moving duration", it) },
+            formatDisplayDistance(result.completedDistanceMiles)?.let { FitnessRunDetailMetric("Distance", it) },
+            formatDecimal(result.calories, 0)?.let { FitnessRunDetailMetric("Calories", it) }
+        )
+        if (performance.isNotEmpty()) sections += FitnessRunDetailSection("Performance", performance)
+
+        val powerAndCadence = listOfNotNull(
+            formatWholeNumber(result.averagePowerWatts, "W")?.let { FitnessRunDetailMetric("Average power", it) },
+            formatWholeNumber(result.maxPowerWatts, "W")?.let { FitnessRunDetailMetric("Max power", it) },
+            formatWholeNumber(result.normalizedPowerWatts, "W")?.let { FitnessRunDetailMetric("Normalized power", it) },
+            formatWholeNumber(result.averageCadenceRpm, "rpm")?.let { FitnessRunDetailMetric("Average cadence", it) },
+            formatWholeNumber(result.maxCadenceRpm, "rpm")?.let { FitnessRunDetailMetric("Max cadence", it) }
+        )
+        if (powerAndCadence.isNotEmpty()) sections += FitnessRunDetailSection("Power and cadence", powerAndCadence)
+
+        val hrZones = listOfNotNull(
+            formatDuration(result.hrZone1Seconds)?.let { FitnessRunDetailMetric("Zone 1", it) },
+            formatDuration(result.hrZone2Seconds)?.let { FitnessRunDetailMetric("Zone 2", it) },
+            formatDuration(result.hrZone3Seconds)?.let { FitnessRunDetailMetric("Zone 3", it) },
+            formatDuration(result.hrZone4Seconds)?.let { FitnessRunDetailMetric("Zone 4", it) },
+            formatDuration(result.hrZone5Seconds)?.let { FitnessRunDetailMetric("Zone 5", it) }
+        )
+        val effort = listOfNotNull(
+            formatWholeNumber(result.averageHr, "bpm")?.let { FitnessRunDetailMetric("Average HR", it) },
+            formatWholeNumber(result.maxHr, "bpm")?.let { FitnessRunDetailMetric("Max HR", it) },
+            formatDecimal(result.trainingLoad)?.let { FitnessRunDetailMetric("Training load", it) },
+            formatDecimal(result.aerobicTrainingEffect)?.let { FitnessRunDetailMetric("Aerobic effect", it) },
+            formatDecimal(result.anaerobicTrainingEffect)?.let { FitnessRunDetailMetric("Anaerobic effect", it) },
+            humanizeTrainingEffectLabel(result.trainingEffectLabel)?.let { FitnessRunDetailMetric("Training effect", it) }
+        ) + hrZones
+        if (effort.isNotEmpty()) sections += FitnessRunDetailSection("Cardiovascular effort", effort)
+
+        val resistance = listOfNotNull(
+            formatDecimal(result.resistanceMin)?.let { FitnessRunDetailMetric("Min resistance", it) },
+            formatDecimal(result.resistanceAvg)?.let { FitnessRunDetailMetric("Average resistance", it) },
+            formatDecimal(result.resistanceMax)?.let { FitnessRunDetailMetric("Max resistance", it) }
+        )
+        if (resistance.isNotEmpty()) sections += FitnessRunDetailSection("Resistance", resistance)
+
+        val source = listOfNotNull(
+            result.startTimeLocal?.takeIf { it.isNotBlank() }?.let { FitnessRunDetailMetric("Start time", it) },
+            result.externalActivityTypeKey?.takeIf { it.isNotBlank() }?.let { FitnessRunDetailMetric("Activity type", humanizeTrainingEffectLabel(it) ?: it) }
+        )
+        if (source.isNotEmpty()) sections += FitnessRunDetailSection("Source", source)
+
+        return sections
+    }
+
+    fun externalManufacturerLabel(value: String?): String? {
+        val normalized = value?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return if (normalized.uppercase(Locale.US) == "PELOTON") {
+            "Peloton"
+        } else {
+            humanizeTrainingEffectLabel(normalized)
+        }
+    }
+
     fun parseDistance(text: String): BigDecimal? {
         return text.trim().takeIf { it.isNotBlank() }?.let {
             runCatching { BigDecimal(it) }.getOrNull()
@@ -305,7 +400,22 @@ object FitnessPresentation {
         }
     }
 
-    fun garminRecoverableErrorMessage(): String = "Couldn't retrieve this run from Garmin."
+    fun garminNoMatchMessage(workout: FitnessScheduledWorkout): String {
+        return "No Garmin ${garminActivityNoun(workout)} found for this workout."
+    }
+
+    fun garminRecoverableErrorMessage(workout: FitnessScheduledWorkout? = null): String {
+        val type = workout?.let(::garminActivityNoun) ?: "activity"
+        return "Couldn't retrieve this $type from Garmin."
+    }
+
+    private fun garminActivityNoun(workout: FitnessScheduledWorkout): String {
+        return when (workout.type) {
+            FitnessWorkoutTypes.Running -> "run"
+            FitnessWorkoutTypes.Cycling -> "cycling activity"
+            else -> "activity"
+        }
+    }
 }
 
 data class FitnessRunDetailMetric(

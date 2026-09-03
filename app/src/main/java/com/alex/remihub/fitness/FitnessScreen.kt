@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.DirectionsBike
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Refresh
@@ -119,6 +120,17 @@ fun FitnessScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            state.historicalEfforts?.let { historical ->
+                HistoricalEffortsContent(
+                    historical = historical,
+                    onBack = viewModel::closeHistoricalEfforts,
+                    onLimitSelected = viewModel::selectHistoricalEffortsLimit,
+                    onMetricSelected = viewModel::selectHistoricalMetric,
+                    onRetry = viewModel::retryHistoricalEfforts
+                )
+                return@Column
+            }
+
             when (state.selectedActivityTab) {
                 FitnessActivityTab.Today -> FitnessTodayContent(
                     state = state,
@@ -128,6 +140,7 @@ fun FitnessScreen(
                     onRefresh = { viewModel.refresh() },
                     onStartScheduledLifting = viewModel::startScheduledLifting,
                     onStartRunning = viewModel::openRunningCompletion,
+                    onOpenHistoricalEfforts = viewModel::openHistoricalEfforts,
                     onSkip = viewModel::confirmSkip
                 )
                 FitnessActivityTab.Weightlifting -> {
@@ -157,10 +170,6 @@ fun FitnessScreen(
                     onSelectWorkout = viewModel::selectRunningWorkout,
                     onStartRunning = viewModel::openRunningCompletion,
                     onOpenHistoricalEfforts = viewModel::openHistoricalEfforts,
-                    onCloseHistoricalEfforts = viewModel::closeHistoricalEfforts,
-                    onHistoricalLimitSelected = viewModel::selectHistoricalEffortsLimit,
-                    onHistoricalMetricSelected = viewModel::selectHistoricalMetric,
-                    onHistoricalRetry = viewModel::retryHistoricalEfforts,
                     onSkip = viewModel::confirmSkip
                 )
             }
@@ -226,6 +235,7 @@ private fun FitnessTodayContent(
     onRefresh: () -> Unit,
     onStartScheduledLifting: (FitnessScheduledWorkout) -> Unit,
     onStartRunning: (FitnessScheduledWorkout) -> Unit,
+    onOpenHistoricalEfforts: (FitnessScheduledWorkout) -> Unit,
     onSkip: (FitnessScheduledWorkout) -> Unit
 ) {
     DateNavigation(
@@ -250,6 +260,7 @@ private fun FitnessTodayContent(
             state = state,
             onStartScheduledLifting = onStartScheduledLifting,
             onStartRunning = onStartRunning,
+            onOpenHistoricalEfforts = onOpenHistoricalEfforts,
             onSkip = onSkip
         )
     }
@@ -341,23 +352,8 @@ private fun RunningContent(
     onSelectWorkout: (FitnessScheduledWorkout) -> Unit,
     onStartRunning: (FitnessScheduledWorkout) -> Unit,
     onOpenHistoricalEfforts: (FitnessScheduledWorkout) -> Unit,
-    onCloseHistoricalEfforts: () -> Unit,
-    onHistoricalLimitSelected: (HistoricalEffortsLimit) -> Unit,
-    onHistoricalMetricSelected: (String) -> Unit,
-    onHistoricalRetry: () -> Unit,
     onSkip: (FitnessScheduledWorkout) -> Unit
 ) {
-    state.historicalEfforts?.let { historical ->
-        HistoricalEffortsContent(
-            historical = historical,
-            onBack = onCloseHistoricalEfforts,
-            onLimitSelected = onHistoricalLimitSelected,
-            onMetricSelected = onHistoricalMetricSelected,
-            onRetry = onHistoricalRetry
-        )
-        return
-    }
-
     RunningWeekNavigation(
         state = state,
         onPreviousWeek = onPreviousWeek,
@@ -417,6 +413,7 @@ private fun WorkoutList(
     state: FitnessUiState,
     onStartScheduledLifting: (FitnessScheduledWorkout) -> Unit,
     onStartRunning: (FitnessScheduledWorkout) -> Unit,
+    onOpenHistoricalEfforts: (FitnessScheduledWorkout) -> Unit,
     onSkip: (FitnessScheduledWorkout) -> Unit
 ) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -426,7 +423,8 @@ private fun WorkoutList(
                 mutationInProgress = state.mutationInProgress != null,
                 onStartScheduledLifting = onStartScheduledLifting,
                 onStartRunning = onStartRunning,
-                onOpenHistoricalEfforts = {},
+                showHistoricalEffortsAction = true,
+                onOpenHistoricalEfforts = onOpenHistoricalEfforts,
                 onSkip = onSkip
             )
         }
@@ -464,10 +462,10 @@ private fun ScheduledWorkoutCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = if (workout.type == FitnessWorkoutTypes.Lifting) {
-                        Icons.Default.FitnessCenter
-                    } else {
-                        Icons.Default.DirectionsRun
+                    imageVector = when (workout.type) {
+                        FitnessWorkoutTypes.Lifting -> Icons.Default.FitnessCenter
+                        FitnessWorkoutTypes.Cycling -> Icons.Default.DirectionsBike
+                        else -> Icons.Default.DirectionsRun
                     },
                     contentDescription = null
                 )
@@ -489,8 +487,8 @@ private fun ScheduledWorkoutCard(
                 )
             }
 
-            FitnessPresentation.formatDistance(workout.plannedDistanceMiles)?.let {
-                Text("Planned distance: $it")
+            FitnessPresentation.plannedTargetLabel(workout)?.let {
+                Text(it)
             }
             if (workout.status == FitnessScheduledWorkoutStatuses.Completed &&
                 workout.type == FitnessWorkoutTypes.Running &&
@@ -507,6 +505,11 @@ private fun ScheduledWorkoutCard(
                 workout.type == FitnessWorkoutTypes.Lifting
             ) {
                 CompletedLiftingDetails(workout)
+            }
+            if (workout.status == FitnessScheduledWorkoutStatuses.Completed &&
+                workout.type == FitnessWorkoutTypes.Cycling
+            ) {
+                CompletedCyclingDetails(workout)
             }
 
             if (planned) {
@@ -565,7 +568,7 @@ private fun HistoricalEffortsContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Back to Running")
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back to workouts")
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -912,6 +915,47 @@ private fun CompletedRunningDetails(workout: FitnessScheduledWorkout) {
 }
 
 @Composable
+private fun CompletedCyclingDetails(workout: FitnessScheduledWorkout) {
+    val result = workout.cyclingResult ?: return
+    val sourceLabels = listOfNotNull(
+        result.externalProvider?.takeIf { it == "GARMIN" }?.let { "Garmin" },
+        FitnessPresentation.externalManufacturerLabel(result.externalManufacturer)
+    ).distinct()
+    sourceLabels.forEach { label ->
+        AssistChip(onClick = {}, label = { Text(label) })
+    }
+    result.externalActivityName?.takeIf { it.isNotBlank() }?.let {
+        Text(
+            text = it,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+        )
+    }
+    FitnessPresentation.cyclingDetailSections(workout).forEach { section ->
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = section.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            section.metrics.forEach { metric ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(metric.label, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        metric.value,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun RunningCompletionDialog(
     workout: FitnessScheduledWorkout,
     saveInProgress: Boolean,
@@ -1005,9 +1049,10 @@ private fun GarminCompletionDialog(
     onSelectCandidate: (String) -> Unit,
     onCompleteSelection: () -> Unit
 ) {
+    val showManualFallback = garminState.workout.type == FitnessWorkoutTypes.Running
     AlertDialog(
         onDismissRequest = { if (!mutationInProgress) onDismiss() },
-        title = { Text(garminState.workout.workoutName.ifBlank { "Finish run" }) },
+        title = { Text(garminState.workout.workoutName.ifBlank { "Finish workout" }) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Scheduled: ${garminState.workout.scheduledDate}")
@@ -1034,7 +1079,9 @@ private fun GarminCompletionDialog(
                     }
                     else -> {
                         Text(
-                            text = garminState.message ?: FitnessPresentation.garminRecoverableErrorMessage(),
+                            text = garminState.message ?: FitnessPresentation.garminRecoverableErrorMessage(
+                                garminState.workout
+                            ),
                             color = if (garminState.status == FitnessGarminUiStatuses.Error) {
                                 MaterialTheme.colorScheme.error
                             } else {
@@ -1076,8 +1123,10 @@ private fun GarminCompletionDialog(
                 }
                 else -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = onCompleteWithoutGarmin, enabled = !mutationInProgress) {
-                            Text("Complete Without Garmin")
+                        if (showManualFallback) {
+                            TextButton(onClick = onCompleteWithoutGarmin, enabled = !mutationInProgress) {
+                                Text("Complete Without Garmin")
+                            }
                         }
                         TextButton(onClick = onDismiss, enabled = !mutationInProgress) {
                             Text("Cancel")
@@ -1106,7 +1155,7 @@ private fun GarminCandidateButton(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = candidate.activityName?.takeIf { it.isNotBlank() } ?: "Garmin run",
+                text = candidate.activityName?.takeIf { it.isNotBlank() } ?: "Garmin activity",
                 fontWeight = FontWeight.SemiBold
             )
             candidate.startTimeLocal?.takeIf { it.isNotBlank() }?.let {

@@ -32,6 +32,27 @@ class FitnessModelsTest {
     }
 
     @Test
+    fun scheduledWorkoutModelDecodesCyclingContract() {
+        val response = gson.fromJson(cyclingTodayJson, FitnessTodayResponse::class.java)
+        val workout = response.data.single()
+
+        assertTrue(response.success)
+        assertEquals("Easy Ride", workout.workoutName)
+        assertEquals(FitnessWorkoutTypes.Cycling, workout.type)
+        assertEquals(FitnessScheduledWorkoutStatuses.Planned, workout.status)
+        assertEquals(1200, workout.plannedDurationSeconds)
+        assertNull(workout.plannedDistanceMiles)
+        assertNull(workout.cyclingResult)
+    }
+
+    @Test
+    fun workoutTypesStayRemiHubDisciplines() {
+        assertEquals("RUNNING", FitnessWorkoutTypes.Running)
+        assertEquals("LIFTING", FitnessWorkoutTypes.Lifting)
+        assertEquals("CYCLING", FitnessWorkoutTypes.Cycling)
+    }
+
+    @Test
     fun scheduledWorkoutModelDecodesLiftingResultContract() {
         val response = gson.fromJson(liftingCompletedJson, FitnessTodayResponse::class.java)
         val workout = response.data.single()
@@ -150,6 +171,23 @@ class FitnessModelsTest {
     }
 
     @Test
+    fun cyclingHistoricalEffortsResponseParsesDurationSummaryAndBackendMetrics() {
+        val response = gson.fromJson(cyclingHistoricalEffortsJson, HistoricalResponse::class.java)
+        val data = response.data
+        val metrics = data.metrics.associateBy { it.key }
+
+        assertTrue(response.success)
+        assertEquals(FitnessWorkoutTypes.Cycling, data.workout.workoutType)
+        assertEquals("Easy Ride", data.workout.workoutName)
+        assertEquals(1200, data.workout.plannedDurationSeconds)
+        assertNull(data.workout.plannedDistanceMiles)
+        assertEquals("Avg Cadence", metrics["average_cadence_rpm"]!!.label)
+        assertEquals("RPM", metrics["average_cadence_rpm"]!!.format)
+        assertEquals(BigDecimal("125"), data.efforts[0].values["average_power_watts"])
+        assertEquals(BigDecimal("39.49"), data.efforts[0].values["resistance_avg"])
+    }
+
+    @Test
     fun garminCompletedResponseParsesWorkoutAndRunningResultFields() {
         val response = gson.fromJson(garminCompletedJson, FitnessGarminResponse::class.java)
         val data = response.data
@@ -170,6 +208,38 @@ class FitnessModelsTest {
         assertEquals(11, result.hrZone1Seconds)
         assertEquals(231, result.averagePowerWatts!!.toInt())
         assertEquals(4210, result.steps)
+    }
+
+    @Test
+    fun garminCompletedCyclingResponseParsesWorkoutAndCyclingResultFields() {
+        val response = gson.fromJson(garminCyclingCompletedJson, FitnessGarminResponse::class.java)
+        val data = response.data
+        val workout = requireNotNull(data.workout)
+        val result = requireNotNull(workout.cyclingResult)
+
+        assertTrue(response.success)
+        assertEquals(FitnessGarminCompletionStatuses.Completed, data.status)
+        assertEquals(FitnessWorkoutTypes.Cycling, workout.type)
+        assertEquals(FitnessScheduledWorkoutStatuses.Completed, workout.status)
+        assertEquals(1200, workout.plannedDurationSeconds)
+        assertEquals(1200, result.plannedDurationSeconds)
+        assertEquals("GARMIN", result.externalProvider)
+        assertEquals("ride-1", result.externalActivityId)
+        assertEquals("Peloton Indoor Ride", result.externalActivityName)
+        assertEquals("indoor_cycling", result.externalActivityTypeKey)
+        assertEquals("PELOTON", result.externalManufacturer)
+        assertEquals("2026-09-02 07:10:00", result.startTimeLocal)
+        assertEquals(1212, result.durationSeconds)
+        assertEquals(1201, result.movingDurationSeconds)
+        assertEquals(BigDecimal("8.60"), result.completedDistanceMiles)
+        assertEquals(BigDecimal("125"), result.averagePowerWatts)
+        assertEquals(BigDecimal("220"), result.maxPowerWatts)
+        assertEquals(BigDecimal("132"), result.normalizedPowerWatts)
+        assertEquals(BigDecimal("82"), result.averageCadenceRpm)
+        assertEquals(BigDecimal("105"), result.maxCadenceRpm)
+        assertEquals(BigDecimal("148"), result.averageHr)
+        assertEquals(BigDecimal("165"), result.maxHr)
+        assertEquals(BigDecimal("41"), result.resistanceAvg)
     }
 
     @Test
@@ -248,6 +318,32 @@ class FitnessModelsTest {
         }
     """.trimIndent()
 
+    private val cyclingTodayJson = """
+        {
+          "success": true,
+          "data": [
+            {
+              "id": "12121212-1212-4212-8212-121212121212",
+              "workout_template_id": "23232323-2323-4232-8232-232323232323",
+              "scheduled_date": "2026-09-02",
+              "original_scheduled_date": "2026-09-02",
+              "status": "PLANNED",
+              "planned_distance_miles": null,
+              "planned_duration_seconds": 1200,
+              "workout_name": "Easy Ride",
+              "type": "CYCLING",
+              "source": {
+                "type": "TRAINING_PLAN",
+                "label": "Base plan"
+              },
+              "running_result": null,
+              "lifting_result": null,
+              "cycling_result": null
+            }
+          ]
+        }
+    """.trimIndent()
+
     private val garminCompletedJson = """
         {
           "success": true,
@@ -291,6 +387,58 @@ class FitnessModelsTest {
                 "elevation_loss_meters": 17.2,
                 "calories": 322,
                 "steps": 4210
+              }
+            }
+          }
+        }
+    """.trimIndent()
+
+    private val garminCyclingCompletedJson = """
+        {
+          "success": true,
+          "data": {
+            "status": "COMPLETED",
+            "workout": {
+              "id": "12121212-1212-4212-8212-121212121212",
+              "workout_template_id": "23232323-2323-4232-8232-232323232323",
+              "scheduled_date": "2026-09-02",
+              "status": "COMPLETED",
+              "planned_distance_miles": null,
+              "planned_duration_seconds": 1200,
+              "workout_name": "Easy Ride",
+              "type": "CYCLING",
+              "cycling_result": {
+                "planned_duration_seconds": 1200,
+                "external_provider": "GARMIN",
+                "external_activity_id": "ride-1",
+                "external_activity_uuid": "ride-uuid",
+                "external_activity_name": "Peloton Indoor Ride",
+                "external_activity_type_key": "indoor_cycling",
+                "external_manufacturer": "PELOTON",
+                "start_time_local": "2026-09-02 07:10:00",
+                "duration_seconds": 1212,
+                "moving_duration_seconds": 1201,
+                "completed_distance_miles": 8.60,
+                "calories": 260,
+                "average_power_watts": 125,
+                "max_power_watts": 220,
+                "normalized_power_watts": 132,
+                "average_cadence_rpm": 82,
+                "max_cadence_rpm": 105,
+                "average_hr": 148,
+                "max_hr": 165,
+                "hr_zone_1_seconds": 11,
+                "hr_zone_2_seconds": 20,
+                "hr_zone_3_seconds": 31,
+                "hr_zone_4_seconds": 40,
+                "hr_zone_5_seconds": 51,
+                "aerobic_training_effect": 3.6,
+                "anaerobic_training_effect": 0.1,
+                "training_load": 41.4,
+                "training_effect_label": "TEMPO",
+                "resistance_min": 25,
+                "resistance_avg": 41,
+                "resistance_max": 58
               }
             }
           }
@@ -411,6 +559,61 @@ class FitnessModelsTest {
                 "values": {
                   "pace_seconds_per_mile": 893.2,
                   "average_hr": null
+                }
+              }
+            ]
+          }
+        }
+    """.trimIndent()
+
+    private val cyclingHistoricalEffortsJson = """
+        {
+          "success": true,
+          "data": {
+            "workout": {
+              "workout_template_id": "template",
+              "workout_type": "CYCLING",
+              "workout_name": "Easy Ride",
+              "planned_distance_miles": null,
+              "planned_duration_seconds": 1200
+            },
+            "total_efforts": 3,
+            "metrics": [
+              {
+                "key": "duration_seconds",
+                "label": "Duration",
+                "format": "SECONDS",
+                "lower_is_better": true
+              },
+              {
+                "key": "average_power_watts",
+                "label": "Avg Power",
+                "format": "WATTS",
+                "lower_is_better": null
+              },
+              {
+                "key": "average_cadence_rpm",
+                "label": "Avg Cadence",
+                "format": "RPM",
+                "lower_is_better": null
+              },
+              {
+                "key": "resistance_avg",
+                "label": "Avg Resistance",
+                "format": "DECIMAL",
+                "lower_is_better": null
+              }
+            ],
+            "efforts": [
+              {
+                "scheduled_workout_id": "ride-3",
+                "scheduled_date": "2026-09-02",
+                "status": "COMPLETED",
+                "values": {
+                  "duration_seconds": 1212,
+                  "average_power_watts": 125,
+                  "average_cadence_rpm": 82,
+                  "resistance_avg": 39.49
                 }
               }
             ]

@@ -93,6 +93,7 @@ class HistoricalEffortsPresentationTest {
         assertEquals("1.7 mi", HistoricalEffortsPresentation.formatMetricValue(BigDecimal("1.7007"), "MILES"))
         assertEquals("149 bpm", HistoricalEffortsPresentation.formatMetricValue(BigDecimal("149"), "BPM"))
         assertEquals("120.3 spm", HistoricalEffortsPresentation.formatMetricValue(BigDecimal("120.328"), "SPM"))
+        assertEquals("82.3 rpm", HistoricalEffortsPresentation.formatMetricValue(BigDecimal("82.328"), "RPM"))
         assertEquals("231 W", HistoricalEffortsPresentation.formatMetricValue(BigDecimal("231"), "WATTS"))
         assertEquals("0.88 m", HistoricalEffortsPresentation.formatMetricValue(BigDecimal("0.8809"), "METERS"))
         assertEquals("3.6", HistoricalEffortsPresentation.formatMetricValue(BigDecimal("3.5999999"), "DECIMAL"))
@@ -151,14 +152,43 @@ class HistoricalEffortsPresentationTest {
     }
 
     @Test
-    fun runningCompletedIsOnlySupportedV1VisibleEntryPoint() {
+    fun runningAndCyclingCompletedAreSupportedHistoricalEntryPoints() {
         val completedRun = workout(FitnessWorkoutTypes.Running, FitnessScheduledWorkoutStatuses.Completed)
+        val completedRide = workout(FitnessWorkoutTypes.Cycling, FitnessScheduledWorkoutStatuses.Completed)
         val plannedRun = workout(FitnessWorkoutTypes.Running, FitnessScheduledWorkoutStatuses.Planned)
+        val plannedRide = workout(FitnessWorkoutTypes.Cycling, FitnessScheduledWorkoutStatuses.Planned)
         val completedLift = workout(FitnessWorkoutTypes.Lifting, FitnessScheduledWorkoutStatuses.Completed)
 
         assertTrue(HistoricalEffortsPresentation.canOpenHistoricalEffortsFromRunning(completedRun))
+        assertTrue(HistoricalEffortsPresentation.canOpenHistoricalEffortsFromRunning(completedRide))
         assertFalse(HistoricalEffortsPresentation.canOpenHistoricalEffortsFromRunning(plannedRun))
+        assertFalse(HistoricalEffortsPresentation.canOpenHistoricalEffortsFromRunning(plannedRide))
         assertFalse(HistoricalEffortsPresentation.canOpenHistoricalEffortsFromRunning(completedLift))
+    }
+
+    @Test
+    fun cyclingHistoricalEffortsUseBackendMetricDefinitions() {
+        val duration = metric("duration_seconds", label = "Duration", format = "SECONDS", lowerIsBetter = true)
+        val power = metric("average_power_watts", label = "Avg Power", format = "WATTS")
+        val cadence = metric("average_cadence_rpm", label = "Avg Cadence", format = "RPM")
+        val resistance = metric("resistance_avg", label = "Avg Resistance", format = "DECIMAL")
+        val items = HistoricalEffortsPresentation.effortListItems(
+            effortsNewestFirst = listOf(
+                effort(
+                    "ride-new",
+                    "2026-09-02",
+                    "duration_seconds" to BigDecimal("1212"),
+                    "average_power_watts" to BigDecimal("125"),
+                    "average_cadence_rpm" to BigDecimal("82.3"),
+                    "resistance_avg" to BigDecimal("39.49")
+                )
+            ),
+            metrics = listOf(duration, power, cadence, resistance),
+            selectedMetric = duration
+        )
+
+        assertEquals("20:12", items.single().primaryValue)
+        assertEquals(listOf("Avg Power 125 W", "Avg Cadence 82.3 rpm"), items.single().secondaryMetrics)
     }
 
     @Test
