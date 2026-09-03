@@ -2,6 +2,7 @@ package com.alex.remihub.fitness
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,7 +53,8 @@ object FitnessGarminUiStatuses {
 
 class FitnessViewModel(
     private val repository: FitnessDataSource = FitnessRepository(),
-    private val todayProvider: () -> LocalDate = { LocalDate.now() }
+    private val todayProvider: () -> LocalDate = { LocalDate.now() },
+    private val coroutineScope: CoroutineScope? = null
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(initialFitnessState(todayProvider()))
     val uiState: StateFlow<FitnessUiState> = _uiState.asStateFlow()
@@ -384,7 +386,7 @@ class FitnessViewModel(
     ) {
         historicalLoadJob?.cancel()
         val generation = ++historicalLoadGeneration
-        historicalLoadJob = viewModelScope.launch {
+        historicalLoadJob = launchInFitnessScope {
             _uiState.value = _uiState.value.withHistoricalEffortsLoading(
                 referenceScheduledWorkoutId = scheduledWorkoutId,
                 limit = limit,
@@ -415,7 +417,7 @@ class FitnessViewModel(
     private fun loadDate(date: LocalDate, initial: Boolean) {
         loadJob?.cancel()
         val generation = ++loadGeneration
-        loadJob = viewModelScope.launch {
+        loadJob = launchInFitnessScope {
             _uiState.value = _uiState.value.withDateLoading(date, initial)
             try {
                 val workouts = repository.todayWorkouts(date.toString())
@@ -439,7 +441,7 @@ class FitnessViewModel(
     private fun loadRunningWeek(weekStart: LocalDate, initial: Boolean) {
         runningLoadJob?.cancel()
         val generation = ++runningLoadGeneration
-        runningLoadJob = viewModelScope.launch {
+        runningLoadJob = launchInFitnessScope {
             _uiState.value = _uiState.value.withRunningRangeLoading(weekStart, initial)
             try {
                 val workouts = repository.listScheduledWorkouts(
@@ -470,7 +472,7 @@ class FitnessViewModel(
     }
 
     private fun refreshAuthoritativeAsync() {
-        viewModelScope.launch {
+        launchInFitnessScope {
             try {
                 refreshAuthoritative()
             } catch (throwable: Throwable) {
@@ -545,7 +547,7 @@ class FitnessViewModel(
             errorMessage = null,
             successMessage = null
         )
-        viewModelScope.launch {
+        launchInFitnessScope {
             try {
                 operation()
             } catch (throwable: Throwable) {
@@ -572,6 +574,10 @@ class FitnessViewModel(
                 _uiState.value = _uiState.value.copy(mutationInProgress = null)
             }
         }
+    }
+
+    private fun launchInFitnessScope(block: suspend CoroutineScope.() -> Unit): Job {
+        return (coroutineScope ?: viewModelScope).launch(block = block)
     }
 }
 

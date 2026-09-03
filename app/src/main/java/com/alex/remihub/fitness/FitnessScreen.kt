@@ -126,7 +126,8 @@ fun FitnessScreen(
                     onBack = viewModel::closeHistoricalEfforts,
                     onLimitSelected = viewModel::selectHistoricalEffortsLimit,
                     onMetricSelected = viewModel::selectHistoricalMetric,
-                    onRetry = viewModel::retryHistoricalEfforts
+                    onRetry = viewModel::retryHistoricalEfforts,
+                    modifier = Modifier.weight(1f)
                 )
                 return@Column
             }
@@ -554,13 +555,17 @@ private fun HistoricalEffortsContent(
     onBack: () -> Unit,
     onLimitSelected: (HistoricalEffortsLimit) -> Unit,
     onMetricSelected: (String) -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val data = historical.data
     val selectedMetric = data?.let {
         HistoricalEffortsPresentation.selectedMetricFor(it, historical.selectedMetricKey)
     }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
