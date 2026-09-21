@@ -22,6 +22,7 @@ import com.alex.remihub.race.RaceArchiveService
 import com.alex.remihub.rhstorage.RhStorageService
 import com.alex.remihub.speedtest.SpeedTestService
 import com.alex.remihub.spotify.RemiHubSpotifyService
+import com.alex.remihub.vehicles.VehiclesService
 import com.alex.remihub.weather.WeatherService
 import com.alex.remihub.weightlifting.WeightliftingService
 import okhttp3.OkHttpClient
@@ -69,4 +70,5 @@ object RetrofitClient {
     val spotifyService: RemiHubSpotifyService by lazy { retrofit.create(RemiHubSpotifyService::class.java) }
     val weightliftingService: WeightliftingService by lazy { retrofit.create(WeightliftingService::class.java) }
     val meadService: MeadService by lazy { retrofit.create(MeadService::class.java) }
+    val vehiclesService: VehiclesService by lazy { retrofit.create(VehiclesService::class.java) }
 }

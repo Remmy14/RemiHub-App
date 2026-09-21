@@ -15,12 +15,14 @@ class DefaultRemiHubModulesTest {
         val fitness = modules.firstOrNull { it.route == Screen.Fitness.route }
         val weightlifting = modules.firstOrNull { it.route == Screen.Weightlifting.route }
         val mead = modules.firstOrNull { it.route == Screen.Mead.route }
+        val vehicles = modules.firstOrNull { it.route == Screen.Vehicles.route }
 
         assertNotNull(finance)
         assertNotNull(kidsInvesting)
         assertNotNull(fitness)
         assertNull(weightlifting)
         assertNotNull(mead)
+        assertNotNull(vehicles)
         assertEquals("Finance", finance!!.title)
         assertEquals(9, finance.defaultOrder)
         assertEquals(R.drawable.finance_icon, finance.imageRes)
@@ -33,6 +35,9 @@ class DefaultRemiHubModulesTest {
         assertEquals("Mead", mead!!.title)
         assertEquals(15, mead.defaultOrder)
         assertEquals(R.drawable.mead_icon, mead.imageRes)
+        assertEquals("Vehicles", vehicles!!.title)
+        assertEquals(14, vehicles.defaultOrder)
+        assertEquals(R.drawable.vehicles_icon, vehicles.imageRes)
         assertNotEquals(finance.imageRes, kidsInvesting.imageRes)
     }
 
@@ -43,9 +48,11 @@ class DefaultRemiHubModulesTest {
 
         assertNotNull(standardModules.firstOrNull { it.route == Screen.Fitness.route })
         assertNotNull(standardModules.firstOrNull { it.route == Screen.Mead.route })
+        assertNotNull(standardModules.firstOrNull { it.route == Screen.Vehicles.route })
         assertNull(standardModules.firstOrNull { it.route == Screen.Weightlifting.route })
         assertNotNull(adminModules.firstOrNull { it.route == Screen.Fitness.route })
         assertNotNull(adminModules.firstOrNull { it.route == Screen.Mead.route })
+        assertNotNull(adminModules.firstOrNull { it.route == Screen.Vehicles.route })
         assertNull(adminModules.firstOrNull { it.route == Screen.Weightlifting.route })
         assertNull(standardModules.firstOrNull { it.route == Screen.Agent.route })
     }

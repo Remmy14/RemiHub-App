@@ -20,6 +20,7 @@ sealed class Screen(val route: String) {
     object KidsInvesting : Screen("kids_investing")
     object Spotify : Screen("spotify")
     object Fitness : Screen("fitness")
+    object Vehicles : Screen("vehicles")
     object Weightlifting : Screen("weightlifting") {
         const val FitnessScheduledWorkoutIdArg = "fitness_scheduled_workout_id"
         const val ScheduledDateArg = "scheduled_date"

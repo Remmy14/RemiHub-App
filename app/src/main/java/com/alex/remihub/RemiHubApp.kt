@@ -43,6 +43,7 @@ import com.alex.remihub.finance.FinanceScreen
 import com.alex.remihub.fitness.FitnessScreen
 import com.alex.remihub.rhstorage.RhStorageStatusScreen
 import com.alex.remihub.spotify.SpotifyReviewScreen
+import com.alex.remihub.vehicles.VehiclesScreen
 import com.alex.remihub.weightlifting.WeightliftingScreen
 import com.alex.remihub.mead.MeadScreen
 
@@ -84,6 +85,7 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
         ModuleConfig(Screen.KidsInvesting.route, "Kids Investing", R.drawable.kids_finance_icon, 11),
         ModuleConfig(Screen.Spotify.route, "Spotify", R.drawable.spotify_icon, 12),
         ModuleConfig(Screen.Fitness.route, "Fitness", R.drawable.fitness_icon, 13),
+        ModuleConfig(Screen.Vehicles.route, "Vehicles", R.drawable.vehicles_icon, 14),
         ModuleConfig(Screen.Mead.route, "Mead", R.drawable.mead_icon, 15)
     )
 
@@ -133,6 +135,7 @@ fun RemiHubApp(
                 refreshToken = fitnessRefreshToken
             )
         }
+        composable(Screen.Vehicles.route) { VehiclesScreen() }
         composable(Screen.Weightlifting.route) { WeightliftingScreen() }
         composable(
             route = Screen.Weightlifting.RouteWithArgs,
