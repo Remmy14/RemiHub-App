@@ -31,6 +31,35 @@ class FitnessWeightViewModelTest {
     }
 
     @Test
+    fun emptyWeightHistoryStillAllowsSeedingFirstMeasurementWhenLatestIsMissing() {
+        val repository = RecordingFitnessDataSource(
+            latestFailure = NoSuchElementException("No latest weight")
+        )
+        val viewModel = fitnessViewModel(repository)
+
+        viewModel.selectActivityTab(FitnessActivityTab.Weight)
+
+        val emptyState = viewModel.uiState.value
+        assertEquals(FitnessActivityTab.Weight, emptyState.selectedActivityTab)
+        assertTrue(emptyState.weightLoaded)
+        assertTrue(emptyState.weightMeasurements.isEmpty())
+        assertNull(emptyState.latestWeightMeasurement)
+        assertEquals("", emptyState.todayWeightInput)
+        assertNull(emptyState.weightErrorMessage)
+
+        viewModel.updateTodayWeightInput("238.6")
+        viewModel.saveTodayWeight()
+
+        val seededState = viewModel.uiState.value
+        assertEquals(1, repository.weightUpserts.size)
+        assertEquals("2026-09-22", repository.weightUpserts.single().date)
+        assertEquals(BigDecimal("238.6"), repository.weightUpserts.single().weight)
+        assertEquals("238.6", seededState.todayWeightInput)
+        assertEquals(BigDecimal("238.6"), seededState.latestWeightMeasurement!!.weight)
+        assertNull(seededState.weightErrorMessage)
+    }
+
+    @Test
     fun savingNewAndExistingTodayWeightUsesUpsertAndReconcilesState() {
         val repository = RecordingFitnessDataSource()
         val viewModel = fitnessViewModel(repository)
@@ -107,11 +136,13 @@ class FitnessWeightViewModelTest {
 
     private class RecordingFitnessDataSource(
         private val measurements: MutableList<FitnessWeightMeasurement> = mutableListOf(),
-        private val upsertFailure: Throwable? = null
+        private val upsertFailure: Throwable? = null,
+        latestFailure: Throwable? = null
     ) : FitnessDataSource {
         val weightHistoryRequests = mutableListOf<WeightHistoryRequest>()
         val weightUpserts = mutableListOf<FitnessWeightMeasurementUpsertRequest>()
         val reminderUpdates = mutableListOf<FitnessWeightReminderUpdateRequest>()
+        private var pendingLatestFailure = latestFailure
         private var reminder = FitnessWeightReminderSettings(enabled = true, reminderTime = "09:00")
 
         override suspend fun upsertWeightMeasurement(request: FitnessWeightMeasurementUpsertRequest): FitnessWeightMeasurement {
@@ -129,6 +160,10 @@ class FitnessWeightViewModelTest {
         }
 
         override suspend fun getLatestWeightMeasurement(): FitnessWeightMeasurement? {
+            pendingLatestFailure?.let {
+                pendingLatestFailure = null
+                throw it
+            }
             return measurements.maxByOrNull { it.date }
         }
 

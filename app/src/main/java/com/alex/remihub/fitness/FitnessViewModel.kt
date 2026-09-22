@@ -2,6 +2,7 @@ package com.alex.remihub.fitness
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -602,7 +603,7 @@ class FitnessViewModel(
                     startDate = FitnessPresentation.weightHistoryStartDate(range, today),
                     endDate = today.toString()
                 )
-                val latest = repository.getLatestWeightMeasurement()
+                val latest = loadLatestWeightMeasurement(history)
                 val reminder = repository.getWeightReminderSettings()
                 _uiState.value = _uiState.value.withWeightLoadSuccessIfCurrent(
                     measurements = history,
@@ -719,10 +720,25 @@ class FitnessViewModel(
                 startDate = FitnessPresentation.weightHistoryStartDate(range, today),
                 endDate = today.toString()
             )
-            val latest = repository.getLatestWeightMeasurement()
+            val latest = loadLatestWeightMeasurement(history)
             _uiState.value = _uiState.value.withWeightLoadSuccess(history, latest, _uiState.value.weightReminderSettings, today)
         } catch (throwable: Throwable) {
             _uiState.value = _uiState.value.copy(weightErrorMessage = repository.userMessage(throwable))
+        }
+    }
+
+    private suspend fun loadLatestWeightMeasurement(
+        history: List<FitnessWeightMeasurement>
+    ): FitnessWeightMeasurement? {
+        return try {
+            repository.getLatestWeightMeasurement()
+        } catch (throwable: Throwable) {
+            if (throwable is CancellationException) throw throwable
+            if (history.isEmpty()) {
+                null
+            } else {
+                throw throwable
+            }
         }
     }
 
