@@ -9,6 +9,7 @@ import org.junit.Test
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Query
 import java.math.BigDecimal
 
@@ -148,6 +149,49 @@ class FitnessModelsTest {
     }
 
     @Test
+    fun weightEndpointsUseDeployedBackendContract() {
+        val upsert = FitnessService::class.java.methods.single { it.name == "upsertWeightMeasurement" }
+        val history = FitnessService::class.java.methods.single { it.name == "listWeightMeasurements" }
+        val latest = FitnessService::class.java.methods.single { it.name == "getLatestWeightMeasurement" }
+        val reminder = FitnessService::class.java.methods.single { it.name == "getWeightReminderSettings" }
+        val updateReminder = FitnessService::class.java.methods.single { it.name == "updateWeightReminderSettings" }
+
+        assertEquals("fitness/weight-measurements", requireNotNull(upsert.getAnnotation(PUT::class.java)).value)
+        assertEquals("fitness/weight-measurements", requireNotNull(history.getAnnotation(GET::class.java)).value)
+        assertEquals("fitness/weight-measurements/latest", requireNotNull(latest.getAnnotation(GET::class.java)).value)
+        assertEquals("fitness/weight-reminder", requireNotNull(reminder.getAnnotation(GET::class.java)).value)
+        assertEquals("fitness/weight-reminder", requireNotNull(updateReminder.getAnnotation(PUT::class.java)).value)
+        assertEquals(
+            listOf("start_date", "end_date"),
+            history.parameterAnnotations.flatMap { annotations -> annotations.filterIsInstance<Query>() }.map { it.value }
+        )
+    }
+
+    @Test
+    fun weightModelsUseBackendJsonNames() {
+        val requestJson = gson.toJson(
+            FitnessWeightMeasurementUpsertRequest(
+                date = "2026-09-22",
+                weight = BigDecimal("238.6")
+            )
+        )
+        val reminderJson = gson.toJson(
+            FitnessWeightReminderUpdateRequest(
+                enabled = true,
+                reminderTime = "06:30",
+                timezone = "America/New_York"
+            )
+        )
+        val response = gson.fromJson(weightHistoryJson, WeightHistoryResponse::class.java)
+
+        assertEquals("""{"date":"2026-09-22","weight":238.6}""", requestJson)
+        assertTrue(reminderJson.contains("\"reminder_time\""))
+        assertFalse(reminderJson.contains("reminderTime"))
+        assertEquals(BigDecimal("238.6"), response.data.single().weight)
+        assertEquals("lb", response.data.single().unit)
+    }
+
+    @Test
     fun historicalEffortsResponseParsesGenericMetricsAndValues() {
         val response = gson.fromJson(historicalEffortsJson, HistoricalResponse::class.java)
         val data = response.data
@@ -280,6 +324,11 @@ class FitnessModelsTest {
         val data: HistoricalEffortsData
     )
 
+    private data class WeightHistoryResponse(
+        val success: Boolean,
+        val data: List<FitnessWeightMeasurement>
+    )
+
     private val todayJson = """
         {
           "success": true,
@@ -313,6 +362,23 @@ class FitnessModelsTest {
                 "label": "Base plan"
               },
               "running_result": null
+            }
+          ]
+        }
+    """.trimIndent()
+
+    private val weightHistoryJson = """
+        {
+          "success": true,
+          "data": [
+            {
+              "id": "weight-1",
+              "user_id": "user-1",
+              "date": "2026-09-22",
+              "weight": 238.6,
+              "unit": "lb",
+              "created_at": "2026-09-22T09:00:00Z",
+              "updated_at": "2026-09-22T09:00:00Z"
             }
           ]
         }

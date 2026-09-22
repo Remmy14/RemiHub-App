@@ -19,7 +19,14 @@ sealed class Screen(val route: String) {
     object RhStorage : Screen("rh_storage")
     object KidsInvesting : Screen("kids_investing")
     object Spotify : Screen("spotify")
-    object Fitness : Screen("fitness")
+    object Fitness : Screen("fitness") {
+        const val InitialTabArg = "initial_tab"
+        const val RouteWithArgs = "fitness?$InitialTabArg={$InitialTabArg}"
+
+        fun weightRoute(): String {
+            return "fitness?$InitialTabArg=weight"
+        }
+    }
     object Vehicles : Screen("vehicles")
     object Weightlifting : Screen("weightlifting") {
         const val FitnessScheduledWorkoutIdArg = "fitness_scheduled_workout_id"

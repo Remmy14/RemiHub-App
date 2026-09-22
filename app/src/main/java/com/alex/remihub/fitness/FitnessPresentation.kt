@@ -3,8 +3,15 @@ package com.alex.remihub.fitness
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
 
 private val dayLabelFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
 private val monthDayLabelFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
@@ -14,7 +21,24 @@ private val metersPerSecondToMilesPerHour = BigDecimal("2.2369362920544")
 enum class FitnessActivityTab(val label: String) {
     Today("Today"),
     Weightlifting("Weightlifting"),
-    Running("Running")
+    Running("Running"),
+    Weight("Weight")
+}
+
+enum class FitnessWeightRange(val label: String) {
+    SevenDays("7D"),
+    ThirtyDays("30D"),
+    ThreeMonths("3M"),
+    All("All");
+
+    fun startDate(today: LocalDate): LocalDate? {
+        return when (this) {
+            SevenDays -> today.minusDays(6)
+            ThirtyDays -> today.minusDays(29)
+            ThreeMonths -> today.minusMonths(3)
+            All -> null
+        }
+    }
 }
 
 data class FitnessScheduledLiftingContext(
@@ -22,11 +46,30 @@ data class FitnessScheduledLiftingContext(
     val scheduledDate: String
 )
 
+data class FitnessWeightSummary(
+    val latestWeightLabel: String,
+    val previousChangeLabel: String?,
+    val sevenDayAverageLabel: String?
+)
+
+data class FitnessWeightChartPoint(
+    val date: LocalDate,
+    val dateLabel: String,
+    val weight: BigDecimal
+)
+
+data class FitnessWeightChartData(
+    val points: List<FitnessWeightChartPoint>,
+    val minWeight: Float,
+    val maxWeight: Float
+)
+
 object FitnessPresentation {
     fun activityTabs(): List<FitnessActivityTab> = listOf(
         FitnessActivityTab.Today,
         FitnessActivityTab.Weightlifting,
-        FitnessActivityTab.Running
+        FitnessActivityTab.Running,
+        FitnessActivityTab.Weight
     )
 
     fun previousDay(date: LocalDate): LocalDate = date.minusDays(1)
@@ -187,6 +230,161 @@ object FitnessPresentation {
 
     fun formatDecimalWithSuffix(value: BigDecimal?, suffix: String, scale: Int = 1): String? {
         return formatDecimal(value, scale)?.let { "$it $suffix" }
+    }
+
+    fun parseWeight(value: String): BigDecimal? {
+        val trimmed = value.trim()
+        if (trimmed.isBlank()) return null
+        return runCatching { BigDecimal(trimmed) }
+            .getOrNull()
+            ?.takeIf { it > BigDecimal.ZERO && it <= BigDecimal("1000") }
+    }
+
+    fun validateWeightEntry(value: String): String? {
+        val trimmed = value.trim()
+        if (trimmed.isBlank()) return "Enter a weight."
+        val parsed = runCatching { BigDecimal(trimmed) }.getOrNull()
+            ?: return "Enter a valid weight."
+        if (parsed <= BigDecimal.ZERO) return "Weight must be greater than zero."
+        if (parsed > BigDecimal("1000")) return "Weight is outside the supported range."
+        return null
+    }
+
+    fun formatWeight(value: BigDecimal?): String? {
+        return formatDecimal(value, 1)?.let { "$it lb" }
+    }
+
+    fun weightInputValue(value: BigDecimal?): String {
+        return value?.setScale(1, RoundingMode.HALF_UP)?.stripTrailingZeros()?.toPlainString().orEmpty()
+    }
+
+    fun weightHistoryDescending(measurements: List<FitnessWeightMeasurement>): List<FitnessWeightMeasurement> {
+        return measurements.sortedWith(
+            compareByDescending<FitnessWeightMeasurement> { LocalDate.parse(it.date) }
+                .thenByDescending { it.updatedAt.orEmpty() }
+                .thenByDescending { it.id }
+        )
+    }
+
+    fun todayWeight(measurements: List<FitnessWeightMeasurement>, today: LocalDate): FitnessWeightMeasurement? {
+        return measurements.lastOrNull { it.date == today.toString() }
+    }
+
+    fun weightSummary(
+        latest: FitnessWeightMeasurement?,
+        measurements: List<FitnessWeightMeasurement>,
+        today: LocalDate
+    ): FitnessWeightSummary? {
+        val latestMeasurement = latest ?: weightHistoryDescending(measurements).firstOrNull() ?: return null
+        val chronological = measurements.sortedBy { LocalDate.parse(it.date) }
+        val previous = chronological
+            .filter { it.date != latestMeasurement.date || it.id != latestMeasurement.id }
+            .lastOrNull { LocalDate.parse(it.date) <= LocalDate.parse(latestMeasurement.date) }
+            ?: chronological.dropLast(1).lastOrNull()
+        val change = previous?.let { latestMeasurement.weight.subtract(it.weight) }
+        val changeLabel = change?.takeIf { it.compareTo(BigDecimal.ZERO) != 0 }?.let { delta ->
+            val direction = if (delta < BigDecimal.ZERO) "Down" else "Up"
+            "$direction ${formatWeight(delta.abs())} since last entry"
+        } ?: previous?.let { "No change since last entry" }
+
+        val sevenDayStart = today.minusDays(6)
+        val sevenDayWeights = measurements
+            .filter {
+                val date = LocalDate.parse(it.date)
+                !date.isBefore(sevenDayStart) && !date.isAfter(today)
+            }
+            .map { it.weight }
+        val averageLabel = if (sevenDayWeights.isNotEmpty()) {
+            val average = sevenDayWeights.fold(BigDecimal.ZERO, BigDecimal::add)
+                .divide(BigDecimal(sevenDayWeights.size), 1, RoundingMode.HALF_UP)
+            "7-day avg: ${formatWeight(average)}"
+        } else {
+            null
+        }
+
+        return FitnessWeightSummary(
+            latestWeightLabel = formatWeight(latestMeasurement.weight) ?: "",
+            previousChangeLabel = changeLabel,
+            sevenDayAverageLabel = averageLabel
+        )
+    }
+
+    fun weightChartData(measurements: List<FitnessWeightMeasurement>): FitnessWeightChartData {
+        val points = measurements
+            .sortedBy { LocalDate.parse(it.date) }
+            .map {
+                val date = LocalDate.parse(it.date)
+                FitnessWeightChartPoint(
+                    date = date,
+                    dateLabel = date.format(monthDayLabelFormatter),
+                    weight = it.weight
+                )
+            }
+        if (points.isEmpty()) {
+            return FitnessWeightChartData(emptyList(), 0f, 1f)
+        }
+        val weights = points.map { it.weight.toFloat() }
+        val observedMin = weights.minOrNull() ?: 0f
+        val observedMax = weights.maxOrNull() ?: observedMin
+        val spread = max(observedMax - observedMin, 2f)
+        val padding = max(spread * 0.15f, 1f)
+        return FitnessWeightChartData(
+            points = points,
+            minWeight = floor((observedMin - padding).toDouble()).toFloat(),
+            maxWeight = ceil((observedMax + padding).toDouble()).toFloat()
+        )
+    }
+
+    fun rangeFilteredMeasurements(
+        measurements: List<FitnessWeightMeasurement>,
+        range: FitnessWeightRange,
+        today: LocalDate
+    ): List<FitnessWeightMeasurement> {
+        val start = range.startDate(today) ?: return measurements
+        return measurements.filter {
+            val date = LocalDate.parse(it.date)
+            !date.isBefore(start) && !date.isAfter(today)
+        }
+    }
+
+    fun weightHistoryStartDate(range: FitnessWeightRange, today: LocalDate): String? {
+        return range.startDate(today)?.toString()
+    }
+
+    fun formatWeightDate(date: String): String {
+        return LocalDate.parse(date).format(monthDayLabelFormatter)
+    }
+
+    fun formatReminderTime(value: String): String {
+        val time = runCatching { LocalTime.parse(value) }.getOrNull() ?: return value
+        val hour = time.hour
+        val minute = time.minute
+        val suffix = if (hour < 12) "AM" else "PM"
+        val displayHour = when {
+            hour == 0 -> 12
+            hour > 12 -> hour - 12
+            else -> hour
+        }
+        return "%d:%02d %s".format(Locale.US, displayHour, minute, suffix)
+    }
+
+    fun parseReminderTime(value: String): LocalTime? {
+        return try {
+            LocalTime.parse(value)
+        } catch (_: DateTimeParseException) {
+            null
+        }
+    }
+
+    fun deviceTimezoneId(): String {
+        return ZoneId.systemDefault().id
+    }
+
+    fun chartXFraction(point: FitnessWeightChartPoint, points: List<FitnessWeightChartPoint>): Float {
+        if (points.size <= 1) return 0.5f
+        val first = points.first().date
+        val totalDays = max(ChronoUnit.DAYS.between(first, points.last().date), 1L).toFloat()
+        return ChronoUnit.DAYS.between(first, point.date).toFloat() / totalDays
     }
 
     fun humanizeTrainingEffectLabel(value: String?): String? {
@@ -456,4 +654,8 @@ object FitnessMutationKeys {
     fun garminSelection(scheduledWorkoutId: String): String = "garmin-selection:$scheduledWorkoutId"
 
     fun skip(scheduledWorkoutId: String): String = "skip:$scheduledWorkoutId"
+
+    fun weightUpsert(date: String): String = "weight:$date"
+
+    const val weightReminder: String = "weight:reminder"
 }

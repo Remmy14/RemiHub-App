@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
@@ -42,8 +43,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,18 +60,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.alex.remihub.weightlifting.WeightliftingScreen
 import java.math.BigDecimal
+import java.time.LocalDate
 import kotlin.math.max
 
 @Composable
 fun FitnessScreen(
     viewModel: FitnessViewModel = viewModel(),
     refreshToken: Int = 0,
+    initialTab: FitnessActivityTab? = null,
     onScheduledLiftingCompleted: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -80,6 +87,9 @@ fun FitnessScreen(
         if (refreshToken > 0) {
             viewModel.refresh()
         }
+    }
+    LaunchedEffect(initialTab) {
+        viewModel.selectInitialActivityTab(initialTab)
     }
     LaunchedEffect(state.errorMessage) {
         state.errorMessage?.let { snackbarHostState.showSnackbar(it) }
@@ -106,6 +116,7 @@ fun FitnessScreen(
                     FitnessActivityTab.Today -> "What am I supposed to do today?"
                     FitnessActivityTab.Weightlifting -> "Strength training"
                     FitnessActivityTab.Running -> "Running schedule and history"
+                    FitnessActivityTab.Weight -> "Weight tracking"
                 },
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f)
@@ -172,6 +183,17 @@ fun FitnessScreen(
                         onOpenHistoricalEfforts = viewModel::openHistoricalEfforts,
                         onSkip = viewModel::confirmSkip
                     )
+                    FitnessActivityTab.Weight -> WeightContent(
+                        state = state,
+                        today = LocalDate.now(),
+                        onRefresh = { viewModel.refresh() },
+                        onTodayWeightChanged = viewModel::updateTodayWeightInput,
+                        onSaveTodayWeight = viewModel::saveTodayWeight,
+                        onRangeSelected = viewModel::selectWeightRange,
+                        onOpenEdit = viewModel::openWeightEdit,
+                        onReminderEnabledChanged = viewModel::setWeightReminderEnabled,
+                        onReminderTimeChanged = viewModel::setWeightReminderTime
+                    )
                 }
             }
         }
@@ -209,6 +231,16 @@ fun FitnessScreen(
             onSkip = { viewModel.skip(workout) }
         )
     }
+
+    state.weightEditDialog?.let { dialog ->
+        WeightEditDialog(
+            dialog = dialog,
+            saveInProgress = state.isWeightMutationInProgress(),
+            onDismiss = viewModel::closeWeightEdit,
+            onValueChange = viewModel::updateWeightEditInput,
+            onSave = viewModel::saveWeightEdit
+        )
+    }
 }
 
 @Composable
@@ -216,7 +248,10 @@ private fun FitnessActivityTabs(
     selectedTab: FitnessActivityTab,
     onTabSelected: (FitnessActivityTab) -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.horizontalScroll(rememberScrollState())
+    ) {
         FitnessPresentation.activityTabs().forEach { tab ->
             FilterChip(
                 selected = selectedTab == tab,
@@ -265,6 +300,352 @@ private fun FitnessTodayContent(
             onSkip = onSkip
         )
     }
+}
+
+@Composable
+private fun WeightContent(
+    state: FitnessUiState,
+    today: LocalDate,
+    onRefresh: () -> Unit,
+    onTodayWeightChanged: (String) -> Unit,
+    onSaveTodayWeight: () -> Unit,
+    onRangeSelected: (FitnessWeightRange) -> Unit,
+    onOpenEdit: (FitnessWeightMeasurement) -> Unit,
+    onReminderEnabledChanged: (Boolean) -> Unit,
+    onReminderTimeChanged: (String) -> Unit
+) {
+    when {
+        state.isWeightInitialLoading -> LoadingState("Loading Weight")
+        state.weightErrorMessage != null && !state.weightLoaded -> RetryState(
+            message = "Unable to load Weight.",
+            onRetry = onRefresh
+        )
+        else -> {
+            val summary = FitnessPresentation.weightSummary(
+                latest = state.latestWeightMeasurement,
+                measurements = state.weightMeasurements,
+                today = today
+            )
+            val chartData = FitnessPresentation.weightChartData(state.weightMeasurements)
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item { WeightSummaryCard(summary, state.isWeightRefreshing) }
+                item {
+                    WeightEntryCard(
+                        value = state.todayWeightInput,
+                        errorMessage = state.weightEntryErrorMessage,
+                        saveInProgress = state.isTodayWeightSaveInProgress(today),
+                        onValueChange = onTodayWeightChanged,
+                        onSave = onSaveTodayWeight
+                    )
+                }
+                if (state.weightMeasurements.isEmpty()) {
+                    item {
+                        EmptyState("Start tracking your weight. Record your first measurement to begin seeing your progress over time.")
+                    }
+                }
+                item {
+                    WeightRangeControls(
+                        selectedRange = state.selectedWeightRange,
+                        onRangeSelected = onRangeSelected
+                    )
+                }
+                item { WeightTrendChart(chartData) }
+                item {
+                    WeightReminderCard(
+                        settings = state.weightReminderSettings,
+                        errorMessage = state.weightReminderErrorMessage,
+                        mutationInProgress = state.isWeightReminderMutationInProgress(),
+                        onEnabledChanged = onReminderEnabledChanged,
+                        onTimeChanged = onReminderTimeChanged
+                    )
+                }
+                item {
+                    Text(
+                        text = "Recent Entries",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                val history = FitnessPresentation.weightHistoryDescending(state.weightMeasurements)
+                if (history.isEmpty()) {
+                    item { Text("No weight entries yet.", style = MaterialTheme.typography.bodyMedium) }
+                } else {
+                    items(history) { measurement ->
+                        WeightHistoryRow(measurement = measurement, onClick = { onOpenEdit(measurement) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeightSummaryCard(summary: FitnessWeightSummary?, isRefreshing: Boolean) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = summary?.latestWeightLabel ?: "No weight yet",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isRefreshing) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                }
+            }
+            summary?.previousChangeLabel?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium)
+            }
+            summary?.sevenDayAverageLabel?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeightEntryCard(
+    value: String,
+    errorMessage: String?,
+    saveInProgress: Boolean,
+    onValueChange: (String) -> Unit,
+    onSave: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Today's Weight", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    label = { Text("Weight") },
+                    suffix = { Text("lb") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = errorMessage != null,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(onClick = onSave, enabled = !saveInProgress) {
+                    if (saveInProgress) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text("Save")
+                    }
+                }
+            }
+            errorMessage?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeightRangeControls(
+    selectedRange: FitnessWeightRange,
+    onRangeSelected: (FitnessWeightRange) -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+        FitnessWeightRange.values().forEach { range ->
+            FilterChip(
+                selected = selectedRange == range,
+                onClick = { onRangeSelected(range) },
+                label = { Text(range.label) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun WeightTrendChart(data: FitnessWeightChartData) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text("Trend", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(8.dp))
+            if (data.points.isEmpty()) {
+                EmptyState("No measurements to chart yet.")
+                return@Column
+            }
+            val lineColor = MaterialTheme.colorScheme.primary
+            val pointColor = MaterialTheme.colorScheme.secondary
+            val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)
+            val labelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp)
+            ) {
+                val left = 46.dp.toPx()
+                val right = size.width - 12.dp.toPx()
+                val top = 18.dp.toPx()
+                val bottom = size.height - 32.dp.toPx()
+                val chartWidth = right - left
+                val chartHeight = bottom - top
+                val range = max(data.maxWeight - data.minWeight, 1f)
+                val axisPaint = android.graphics.Paint().apply {
+                    color = labelColor.toArgb()
+                    textSize = 11.dp.toPx()
+                }
+
+                for (index in 0..3) {
+                    val y = top + (index / 3f) * chartHeight
+                    drawLine(gridColor, Offset(left, y), Offset(right, y), strokeWidth = 1.dp.toPx())
+                    val value = data.maxWeight - (index / 3f) * range
+                    drawContext.canvas.nativeCanvas.drawText("%.1f".format(value), 0f, y + 4.dp.toPx(), axisPaint)
+                }
+
+                val plotted = data.points.map { point ->
+                    val x = left + FitnessPresentation.chartXFraction(point, data.points) * chartWidth
+                    val y = bottom - ((point.weight.toFloat() - data.minWeight) / range) * chartHeight
+                    Offset(x, y)
+                }
+                plotted.zipWithNext().forEach { (start, end) ->
+                    drawLine(lineColor, start, end, strokeWidth = 3.dp.toPx())
+                }
+                plotted.forEach { point ->
+                    drawCircle(pointColor, radius = 4.dp.toPx(), center = point)
+                }
+                drawContext.canvas.nativeCanvas.drawText(
+                    data.points.first().dateLabel,
+                    left,
+                    size.height - 8.dp.toPx(),
+                    axisPaint
+                )
+                drawContext.canvas.nativeCanvas.drawText(
+                    data.points.last().dateLabel,
+                    right - 48.dp.toPx(),
+                    size.height - 8.dp.toPx(),
+                    axisPaint
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeightHistoryRow(measurement: FitnessWeightMeasurement, onClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(FitnessPresentation.formatWeightDate(measurement.date), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                FitnessPresentation.formatWeight(measurement.weight) ?: "",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WeightReminderCard(
+    settings: FitnessWeightReminderSettings?,
+    errorMessage: String?,
+    mutationInProgress: Boolean,
+    onEnabledChanged: (Boolean) -> Unit,
+    onTimeChanged: (String) -> Unit
+) {
+    var showTimePicker by remember { mutableStateOf(false) }
+    val reminderTime = settings?.reminderTime ?: "09:00"
+    val parsed = FitnessPresentation.parseReminderTime(reminderTime) ?: java.time.LocalTime.of(9, 0)
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Daily Reminder", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Enabled", modifier = Modifier.weight(1f))
+                Switch(
+                    checked = settings?.enabled ?: true,
+                    onCheckedChange = onEnabledChanged,
+                    enabled = !mutationInProgress
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Time", modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { showTimePicker = true }, enabled = !mutationInProgress) {
+                    Text(FitnessPresentation.formatReminderTime(reminderTime))
+                }
+            }
+            errorMessage?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    if (showTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = parsed.hour,
+            initialMinute = parsed.minute,
+            is24Hour = false
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showTimePicker = false
+                        onTimeChanged("%02d:%02d".format(timePickerState.hour, timePickerState.minute))
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) { Text("Cancel") }
+            },
+            title = { Text("Reminder Time") },
+            text = { TimePicker(state = timePickerState) }
+        )
+    }
+}
+
+@Composable
+private fun WeightEditDialog(
+    dialog: FitnessWeightEditDialogState,
+    saveInProgress: Boolean,
+    onDismiss: () -> Unit,
+    onValueChange: (String) -> Unit,
+    onSave: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Weight - ${FitnessPresentation.formatWeightDate(dialog.measurement.date)}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = dialog.input,
+                    onValueChange = onValueChange,
+                    label = { Text("Weight") },
+                    suffix = { Text("lb") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = dialog.errorMessage != null,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                dialog.errorMessage?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onSave, enabled = !saveInProgress) {
+                Text(if (saveInProgress) "Saving" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !saveInProgress) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable

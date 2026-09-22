@@ -3,10 +3,33 @@ package com.alex.remihub.fitness
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
 interface FitnessService {
+    @PUT("fitness/weight-measurements")
+    suspend fun upsertWeightMeasurement(
+        @Body request: FitnessWeightMeasurementUpsertRequest
+    ): FitnessResponse<FitnessWeightMeasurement>
+
+    @GET("fitness/weight-measurements")
+    suspend fun listWeightMeasurements(
+        @Query("start_date") startDate: String? = null,
+        @Query("end_date") endDate: String? = null
+    ): FitnessResponse<List<FitnessWeightMeasurement>>
+
+    @GET("fitness/weight-measurements/latest")
+    suspend fun getLatestWeightMeasurement(): FitnessResponse<FitnessWeightMeasurement?>
+
+    @GET("fitness/weight-reminder")
+    suspend fun getWeightReminderSettings(): FitnessResponse<FitnessWeightReminderSettings>
+
+    @PUT("fitness/weight-reminder")
+    suspend fun updateWeightReminderSettings(
+        @Body request: FitnessWeightReminderUpdateRequest
+    ): FitnessResponse<FitnessWeightReminderSettings>
+
     @GET("fitness/today")
     suspend fun todayWorkouts(
         @Query("date") date: String

@@ -1,6 +1,7 @@
 package com.alex.remihub
 
 import android.content.pm.PackageManager
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -21,6 +22,7 @@ import com.alex.remihub.auth.LoginScreen
 import com.alex.remihub.auth.SessionCheckingScreen
 import com.alex.remihub.auth.SessionErrorScreen
 import com.alex.remihub.notifications.NotificationRepository
+import com.alex.remihub.notifications.NotificationRouting
 import com.alex.remihub.ui.theme.RemiHubTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,9 +30,11 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
 
     private var availableUpdate by mutableStateOf<AppReleaseInfo?>(null)
+    private var initialFitnessTab by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        initialFitnessTab = fitnessInitialTab(intent)
 
         setContent {
             RemiHubTheme {
@@ -74,6 +78,7 @@ class MainActivity : ComponentActivity() {
                         RemiHubApp(
                             availableUpdate = availableUpdate,
                             authenticatedUser = state.user,
+                            initialFitnessTab = initialFitnessTab,
                             onSignOut = {
                                 availableUpdate = null
                                 authViewModel.signOut()
@@ -85,6 +90,20 @@ class MainActivity : ComponentActivity() {
         }
 
         requestNotificationPermission()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        initialFitnessTab = fitnessInitialTab(intent)
+    }
+
+    private fun fitnessInitialTab(intent: Intent?): String? {
+        val explicit = intent?.getStringExtra(NotificationRouting.ExtraFitnessInitialTab)
+        if (explicit != null) return explicit
+        val extras = intent?.extras ?: return null
+        val data = extras.keySet().associateWith { key -> extras.get(key).toString() }
+        return NotificationRouting.fitnessInitialTabForPayload(data)
     }
 
     private fun requestNotificationPermission() {

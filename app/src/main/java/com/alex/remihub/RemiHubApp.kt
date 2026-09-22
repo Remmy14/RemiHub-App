@@ -40,7 +40,9 @@ import com.alex.remihub.speedtest.SpeedTestScreen
 import com.alex.remihub.autographs.AddAutographScreen
 import com.alex.remihub.weather.WeatherScreen
 import com.alex.remihub.finance.FinanceScreen
+import com.alex.remihub.fitness.FitnessActivityTab
 import com.alex.remihub.fitness.FitnessScreen
+import com.alex.remihub.notifications.NotificationRouting
 import com.alex.remihub.rhstorage.RhStorageStatusScreen
 import com.alex.remihub.spotify.SpotifyReviewScreen
 import com.alex.remihub.vehicles.VehiclesScreen
@@ -60,6 +62,7 @@ import com.alex.remihub.settings.SettingsScreen
 import com.alex.remihub.settings.TileOrderScreen
 import com.alex.remihub.settings.AboutScreen
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,6 +103,7 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
 fun RemiHubApp(
     availableUpdate: AppReleaseInfo? = null,
     authenticatedUser: AuthenticatedUser,
+    initialFitnessTab: String? = null,
     onSignOut: () -> Unit
 ) {
     val navController: NavHostController = rememberNavController()
@@ -110,6 +114,13 @@ fun RemiHubApp(
         defaultRemiHubModules(includeAgent = isAdmin)
     }
     var fitnessRefreshToken by remember { mutableStateOf(0) }
+    LaunchedEffect(initialFitnessTab) {
+        if (initialFitnessTab == NotificationRouting.FitnessWeightTab) {
+            navController.navigate(Screen.Fitness.weightRoute()) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     NavHost(navController = navController, startDestination = Screen.Main.route) {
         composable(Screen.Main.route) {
@@ -133,6 +144,25 @@ fun RemiHubApp(
         composable(Screen.Fitness.route) {
             FitnessScreen(
                 refreshToken = fitnessRefreshToken
+            )
+        }
+        composable(
+            route = Screen.Fitness.RouteWithArgs,
+            arguments = listOf(
+                navArgument(Screen.Fitness.InitialTabArg) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) { backStackEntry ->
+            val tab = when (backStackEntry.arguments?.getString(Screen.Fitness.InitialTabArg)) {
+                NotificationRouting.FitnessWeightTab -> FitnessActivityTab.Weight
+                else -> null
+            }
+            FitnessScreen(
+                refreshToken = fitnessRefreshToken,
+                initialTab = tab
             )
         }
         composable(Screen.Vehicles.route) { VehiclesScreen() }

@@ -6,6 +6,21 @@ import retrofit2.HttpException
 import java.io.IOException
 
 interface FitnessDataSource {
+    suspend fun upsertWeightMeasurement(request: FitnessWeightMeasurementUpsertRequest): FitnessWeightMeasurement {
+        throw UnsupportedOperationException("Weight measurement upsert is not implemented")
+    }
+    suspend fun listWeightMeasurements(startDate: String?, endDate: String?): List<FitnessWeightMeasurement> {
+        throw UnsupportedOperationException("Weight measurement history is not implemented")
+    }
+    suspend fun getLatestWeightMeasurement(): FitnessWeightMeasurement? {
+        throw UnsupportedOperationException("Latest weight measurement is not implemented")
+    }
+    suspend fun getWeightReminderSettings(): FitnessWeightReminderSettings {
+        throw UnsupportedOperationException("Weight reminder settings are not implemented")
+    }
+    suspend fun updateWeightReminderSettings(request: FitnessWeightReminderUpdateRequest): FitnessWeightReminderSettings {
+        throw UnsupportedOperationException("Weight reminder update is not implemented")
+    }
     suspend fun todayWorkouts(date: String): List<FitnessScheduledWorkout>
     suspend fun listScheduledWorkouts(startDate: String, endDate: String): List<FitnessScheduledWorkout>
     suspend fun getScheduledWorkout(scheduledWorkoutId: String): FitnessScheduledWorkout
@@ -29,6 +44,26 @@ class FitnessRepository(
     private val service: FitnessService = RetrofitClient.fitnessService,
     private val gson: Gson = Gson()
 ) : FitnessDataSource {
+    override suspend fun upsertWeightMeasurement(request: FitnessWeightMeasurementUpsertRequest): FitnessWeightMeasurement {
+        return service.upsertWeightMeasurement(request).data
+    }
+
+    override suspend fun listWeightMeasurements(startDate: String?, endDate: String?): List<FitnessWeightMeasurement> {
+        return service.listWeightMeasurements(startDate, endDate).data
+    }
+
+    override suspend fun getLatestWeightMeasurement(): FitnessWeightMeasurement? {
+        return service.getLatestWeightMeasurement().data
+    }
+
+    override suspend fun getWeightReminderSettings(): FitnessWeightReminderSettings {
+        return service.getWeightReminderSettings().data
+    }
+
+    override suspend fun updateWeightReminderSettings(request: FitnessWeightReminderUpdateRequest): FitnessWeightReminderSettings {
+        return service.updateWeightReminderSettings(request).data
+    }
+
     override suspend fun todayWorkouts(date: String): List<FitnessScheduledWorkout> {
         return service.todayWorkouts(date).data
     }

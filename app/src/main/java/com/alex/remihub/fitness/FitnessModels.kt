@@ -12,6 +12,44 @@ data class FitnessErrorResponse(
     val detail: String = ""
 )
 
+data class FitnessWeightMeasurement(
+    val id: String = "",
+    @SerializedName("user_id")
+    val userId: String? = null,
+    val date: String = "",
+    val weight: BigDecimal = BigDecimal.ZERO,
+    val unit: String = "lb",
+    @SerializedName("created_at")
+    val createdAt: String? = null,
+    @SerializedName("updated_at")
+    val updatedAt: String? = null
+)
+
+data class FitnessWeightMeasurementUpsertRequest(
+    val date: String,
+    val weight: BigDecimal
+)
+
+data class FitnessWeightReminderSettings(
+    @SerializedName("user_id")
+    val userId: String? = null,
+    val enabled: Boolean = true,
+    @SerializedName("reminder_time")
+    val reminderTime: String = "09:00",
+    val timezone: String? = null,
+    @SerializedName("created_at")
+    val createdAt: String? = null,
+    @SerializedName("updated_at")
+    val updatedAt: String? = null
+)
+
+data class FitnessWeightReminderUpdateRequest(
+    val enabled: Boolean? = null,
+    @SerializedName("reminder_time")
+    val reminderTime: String? = null,
+    val timezone: String? = null
+)
+
 object FitnessWorkoutTypes {
     const val Running = "RUNNING"
     const val Lifting = "LIFTING"

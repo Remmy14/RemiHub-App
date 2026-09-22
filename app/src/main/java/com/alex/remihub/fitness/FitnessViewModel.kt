@@ -19,10 +19,22 @@ data class FitnessUiState(
     val runningWorkouts: List<FitnessScheduledWorkout> = emptyList(),
     val selectedRunningWorkoutId: String? = null,
     val runningRangeLoaded: Boolean = false,
+    val selectedWeightRange: FitnessWeightRange = FitnessWeightRange.ThirtyDays,
+    val weightMeasurements: List<FitnessWeightMeasurement> = emptyList(),
+    val latestWeightMeasurement: FitnessWeightMeasurement? = null,
+    val weightReminderSettings: FitnessWeightReminderSettings? = null,
+    val weightLoaded: Boolean = false,
+    val todayWeightInput: String = "",
+    val weightEditDialog: FitnessWeightEditDialogState? = null,
     val isInitialLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val isRunningInitialLoading: Boolean = false,
     val isRunningRefreshing: Boolean = false,
+    val isWeightInitialLoading: Boolean = false,
+    val isWeightRefreshing: Boolean = false,
+    val weightErrorMessage: String? = null,
+    val weightEntryErrorMessage: String? = null,
+    val weightReminderErrorMessage: String? = null,
     val mutationInProgress: String? = null,
     val scheduledLiftingContext: FitnessScheduledLiftingContext? = null,
     val runningWorkout: FitnessScheduledWorkout? = null,
@@ -33,6 +45,12 @@ data class FitnessUiState(
     val runningErrorMessage: String? = null,
     val errorMessage: String? = null,
     val successMessage: String? = null
+)
+
+data class FitnessWeightEditDialogState(
+    val measurement: FitnessWeightMeasurement,
+    val input: String,
+    val errorMessage: String? = null
 )
 
 data class FitnessGarminCompletionUiState(
@@ -61,9 +79,11 @@ class FitnessViewModel(
     private val mutationGate = FitnessMutationGate()
     private var loadJob: Job? = null
     private var runningLoadJob: Job? = null
+    private var weightLoadJob: Job? = null
     private var historicalLoadJob: Job? = null
     private var loadGeneration: Int = 0
     private var runningLoadGeneration: Int = 0
+    private var weightLoadGeneration: Int = 0
     private var historicalLoadGeneration: Int = 0
 
     init {
@@ -71,10 +91,10 @@ class FitnessViewModel(
     }
 
     fun refresh(initial: Boolean = false) {
-        if (_uiState.value.selectedActivityTab == FitnessActivityTab.Running) {
-            loadRunningWeek(_uiState.value.runningWeekStart, initial)
-        } else {
-            loadDate(_uiState.value.selectedDate, initial)
+        when (_uiState.value.selectedActivityTab) {
+            FitnessActivityTab.Running -> loadRunningWeek(_uiState.value.runningWeekStart, initial)
+            FitnessActivityTab.Weight -> loadWeight(initial)
+            else -> loadDate(_uiState.value.selectedDate, initial)
         }
     }
 
@@ -83,11 +103,23 @@ class FitnessViewModel(
         _uiState.value = _uiState.value.copy(
             selectedActivityTab = tab,
             runningErrorMessage = null,
+            weightErrorMessage = null,
+            weightEntryErrorMessage = null,
+            weightReminderErrorMessage = null,
             errorMessage = null,
             successMessage = null
         )
         if (tab == FitnessActivityTab.Running && !_uiState.value.runningRangeLoaded) {
             loadRunningWeek(_uiState.value.runningWeekStart, initial = true)
+        }
+        if (tab == FitnessActivityTab.Weight && !_uiState.value.weightLoaded) {
+            loadWeight(initial = true)
+        }
+    }
+
+    fun selectInitialActivityTab(tab: FitnessActivityTab?) {
+        if (tab != null && _uiState.value.selectedActivityTab != tab) {
+            selectActivityTab(tab)
         }
     }
 
@@ -96,6 +128,7 @@ class FitnessViewModel(
             selectedActivityTab = FitnessActivityTab.Today,
             errorMessage = null,
             runningErrorMessage = null,
+            weightErrorMessage = null,
             successMessage = null
         )
     }
@@ -125,6 +158,98 @@ class FitnessViewModel(
 
     fun currentRunningWeek() {
         loadRunningWeek(FitnessPresentation.weekStart(todayProvider()), initial = false)
+    }
+
+    fun selectWeightRange(range: FitnessWeightRange) {
+        if (_uiState.value.selectedWeightRange == range && !_uiState.value.isWeightRefreshing) return
+        _uiState.value = _uiState.value.copy(selectedWeightRange = range)
+        loadWeight(initial = _uiState.value.weightMeasurements.isEmpty())
+    }
+
+    fun updateTodayWeightInput(value: String) {
+        if (_uiState.value.isWeightMutationInProgress()) return
+        _uiState.value = _uiState.value.copy(
+            todayWeightInput = value,
+            weightEntryErrorMessage = null,
+            weightErrorMessage = null,
+            successMessage = null
+        )
+    }
+
+    fun saveTodayWeight() {
+        val state = _uiState.value
+        if (state.isWeightMutationInProgress()) return
+        val validationError = FitnessPresentation.validateWeightEntry(state.todayWeightInput)
+        if (validationError != null) {
+            _uiState.value = state.copy(weightEntryErrorMessage = validationError)
+            return
+        }
+        val parsedWeight = requireNotNull(FitnessPresentation.parseWeight(state.todayWeightInput))
+        upsertWeight(
+            date = todayProvider(),
+            weight = parsedWeight,
+            successMessage = "Weight saved.",
+            dialog = false
+        )
+    }
+
+    fun openWeightEdit(measurement: FitnessWeightMeasurement) {
+        if (_uiState.value.isWeightMutationInProgress()) return
+        _uiState.value = _uiState.value.copy(
+            weightEditDialog = FitnessWeightEditDialogState(
+                measurement = measurement,
+                input = FitnessPresentation.weightInputValue(measurement.weight)
+            ),
+            weightEntryErrorMessage = null,
+            weightErrorMessage = null,
+            successMessage = null
+        )
+    }
+
+    fun updateWeightEditInput(value: String) {
+        val dialog = _uiState.value.weightEditDialog ?: return
+        if (_uiState.value.isWeightMutationInProgress()) return
+        _uiState.value = _uiState.value.copy(
+            weightEditDialog = dialog.copy(input = value, errorMessage = null)
+        )
+    }
+
+    fun closeWeightEdit() {
+        if (_uiState.value.isWeightMutationInProgress()) return
+        _uiState.value = _uiState.value.copy(weightEditDialog = null)
+    }
+
+    fun saveWeightEdit() {
+        val dialog = _uiState.value.weightEditDialog ?: return
+        if (_uiState.value.isWeightMutationInProgress()) return
+        val validationError = FitnessPresentation.validateWeightEntry(dialog.input)
+        if (validationError != null) {
+            _uiState.value = _uiState.value.copy(
+                weightEditDialog = dialog.copy(errorMessage = validationError)
+            )
+            return
+        }
+        val parsedDate = LocalDate.parse(dialog.measurement.date)
+        val parsedWeight = requireNotNull(FitnessPresentation.parseWeight(dialog.input))
+        upsertWeight(
+            date = parsedDate,
+            weight = parsedWeight,
+            successMessage = "Weight updated.",
+            dialog = true
+        )
+    }
+
+    fun setWeightReminderEnabled(enabled: Boolean) {
+        updateWeightReminder(FitnessWeightReminderUpdateRequest(enabled = enabled, timezone = FitnessPresentation.deviceTimezoneId()))
+    }
+
+    fun setWeightReminderTime(reminderTime: String) {
+        updateWeightReminder(
+            FitnessWeightReminderUpdateRequest(
+                reminderTime = reminderTime,
+                timezone = FitnessPresentation.deviceTimezoneId()
+            )
+        )
     }
 
     fun selectRunningWorkout(workout: FitnessScheduledWorkout) {
@@ -465,6 +590,99 @@ class FitnessViewModel(
         }
     }
 
+    private fun loadWeight(initial: Boolean) {
+        weightLoadJob?.cancel()
+        val generation = ++weightLoadGeneration
+        val today = todayProvider()
+        val range = _uiState.value.selectedWeightRange
+        weightLoadJob = launchInFitnessScope {
+            _uiState.value = _uiState.value.withWeightLoading(initial)
+            try {
+                val history = repository.listWeightMeasurements(
+                    startDate = FitnessPresentation.weightHistoryStartDate(range, today),
+                    endDate = today.toString()
+                )
+                val latest = repository.getLatestWeightMeasurement()
+                val reminder = repository.getWeightReminderSettings()
+                _uiState.value = _uiState.value.withWeightLoadSuccessIfCurrent(
+                    measurements = history,
+                    latest = latest,
+                    reminder = reminder,
+                    today = today,
+                    responseGeneration = generation,
+                    currentGeneration = weightLoadGeneration
+                )
+            } catch (throwable: Throwable) {
+                _uiState.value = _uiState.value.withWeightLoadErrorIfCurrent(
+                    message = repository.userMessage(throwable),
+                    responseGeneration = generation,
+                    currentGeneration = weightLoadGeneration
+                )
+            }
+        }
+    }
+
+    private fun upsertWeight(
+        date: LocalDate,
+        weight: BigDecimal,
+        successMessage: String,
+        dialog: Boolean
+    ) {
+        val key = FitnessMutationKeys.weightUpsert(date.toString())
+        mutate(
+            key = key,
+            dialogError = false,
+            refreshOnFailure = false,
+            onError = { message ->
+                if (dialog) {
+                    val current = _uiState.value.weightEditDialog
+                    _uiState.value = _uiState.value.copy(
+                        weightEditDialog = current?.copy(errorMessage = message),
+                        weightErrorMessage = message
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        weightEntryErrorMessage = message,
+                        weightErrorMessage = message
+                    )
+                }
+            }
+        ) {
+            val saved = repository.upsertWeightMeasurement(
+                FitnessWeightMeasurementUpsertRequest(
+                    date = date.toString(),
+                    weight = weight
+                )
+            )
+            _uiState.value = _uiState.value.withReconciledWeight(saved, todayProvider()).copy(
+                weightEditDialog = null,
+                weightEntryErrorMessage = null,
+                weightErrorMessage = null,
+                successMessage = successMessage
+            )
+            refreshWeightBestEffort()
+        }
+    }
+
+    private fun updateWeightReminder(request: FitnessWeightReminderUpdateRequest) {
+        val key = FitnessMutationKeys.weightReminder
+        mutate(
+            key = key,
+            dialogError = false,
+            refreshOnFailure = false,
+            onError = { message ->
+                _uiState.value = _uiState.value.copy(weightReminderErrorMessage = message)
+            }
+        ) {
+            val settings = repository.updateWeightReminderSettings(request)
+            _uiState.value = _uiState.value.copy(
+                weightReminderSettings = settings,
+                weightReminderErrorMessage = null,
+                successMessage = "Reminder updated."
+            )
+        }
+    }
+
     private suspend fun refreshAuthoritative() {
         val date = _uiState.value.selectedDate
         val workouts = repository.todayWorkouts(date.toString())
@@ -490,6 +708,21 @@ class FitnessViewModel(
                 isRefreshing = false,
                 errorMessage = repository.userMessage(throwable)
             )
+        }
+    }
+
+    private suspend fun refreshWeightBestEffort() {
+        try {
+            val today = todayProvider()
+            val range = _uiState.value.selectedWeightRange
+            val history = repository.listWeightMeasurements(
+                startDate = FitnessPresentation.weightHistoryStartDate(range, today),
+                endDate = today.toString()
+            )
+            val latest = repository.getLatestWeightMeasurement()
+            _uiState.value = _uiState.value.withWeightLoadSuccess(history, latest, _uiState.value.weightReminderSettings, today)
+        } catch (throwable: Throwable) {
+            _uiState.value = _uiState.value.copy(weightErrorMessage = repository.userMessage(throwable))
         }
     }
 
@@ -539,6 +772,8 @@ class FitnessViewModel(
         loadGeneration += 1
         runningLoadJob?.cancel()
         runningLoadGeneration += 1
+        weightLoadJob?.cancel()
+        weightLoadGeneration += 1
         _uiState.value = _uiState.value.copy(
             mutationInProgress = key,
             isInitialLoading = false,
@@ -594,8 +829,101 @@ fun FitnessUiState.isSkipInProgress(workout: FitnessScheduledWorkout): Boolean {
     return mutationInProgress == FitnessMutationKeys.skip(workout.id)
 }
 
+fun FitnessUiState.isWeightMutationInProgress(): Boolean {
+    return mutationInProgress?.startsWith("weight:") == true
+}
+
+fun FitnessUiState.isTodayWeightSaveInProgress(today: LocalDate): Boolean {
+    return mutationInProgress == FitnessMutationKeys.weightUpsert(today.toString())
+}
+
+fun FitnessUiState.isWeightReminderMutationInProgress(): Boolean {
+    return mutationInProgress == FitnessMutationKeys.weightReminder
+}
+
 fun initialFitnessState(today: LocalDate): FitnessUiState {
     return FitnessUiState(selectedDate = today)
+}
+
+fun FitnessUiState.withWeightLoading(initial: Boolean): FitnessUiState {
+    return copy(
+        isWeightInitialLoading = initial,
+        isWeightRefreshing = !initial,
+        weightErrorMessage = null,
+        weightEntryErrorMessage = null,
+        weightReminderErrorMessage = null
+    )
+}
+
+fun FitnessUiState.withWeightLoadSuccess(
+    measurements: List<FitnessWeightMeasurement>,
+    latest: FitnessWeightMeasurement?,
+    reminder: FitnessWeightReminderSettings?,
+    today: LocalDate
+): FitnessUiState {
+    val todayMeasurement = FitnessPresentation.todayWeight(measurements, today)
+    return copy(
+        weightMeasurements = measurements,
+        latestWeightMeasurement = latest,
+        weightReminderSettings = reminder ?: weightReminderSettings,
+        weightLoaded = true,
+        todayWeightInput = todayMeasurement?.let { FitnessPresentation.weightInputValue(it.weight) } ?: todayWeightInput,
+        isWeightInitialLoading = false,
+        isWeightRefreshing = false,
+        weightErrorMessage = null
+    )
+}
+
+fun FitnessUiState.withWeightLoadSuccessIfCurrent(
+    measurements: List<FitnessWeightMeasurement>,
+    latest: FitnessWeightMeasurement?,
+    reminder: FitnessWeightReminderSettings?,
+    today: LocalDate,
+    responseGeneration: Int,
+    currentGeneration: Int
+): FitnessUiState {
+    if (responseGeneration != currentGeneration) return this
+    return withWeightLoadSuccess(measurements, latest, reminder, today)
+}
+
+fun FitnessUiState.withWeightLoadError(message: String): FitnessUiState {
+    return copy(
+        isWeightInitialLoading = false,
+        isWeightRefreshing = false,
+        weightLoaded = true,
+        weightErrorMessage = message
+    )
+}
+
+fun FitnessUiState.withWeightLoadErrorIfCurrent(
+    message: String,
+    responseGeneration: Int,
+    currentGeneration: Int
+): FitnessUiState {
+    if (responseGeneration != currentGeneration) return this
+    return withWeightLoadError(message)
+}
+
+fun FitnessUiState.withReconciledWeight(
+    measurement: FitnessWeightMeasurement,
+    today: LocalDate
+): FitnessUiState {
+    val reconciled = (weightMeasurements.filterNot { it.date == measurement.date } + measurement)
+        .sortedBy { LocalDate.parse(it.date) }
+    val measurementDate = LocalDate.parse(measurement.date)
+    val latest = latestWeightMeasurement
+        ?.takeIf { LocalDate.parse(it.date).isAfter(measurementDate) }
+        ?: measurement
+    return copy(
+        weightMeasurements = reconciled,
+        latestWeightMeasurement = latest,
+        todayWeightInput = if (measurement.date == today.toString()) {
+            FitnessPresentation.weightInputValue(measurement.weight)
+        } else {
+            todayWeightInput
+        },
+        weightLoaded = true
+    )
 }
 
 fun FitnessUiState.withDateLoading(date: LocalDate, initial: Boolean): FitnessUiState {

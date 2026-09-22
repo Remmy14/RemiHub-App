@@ -26,15 +26,56 @@ class FitnessPresentationTest {
             listOf(
                 FitnessActivityTab.Today,
                 FitnessActivityTab.Weightlifting,
-                FitnessActivityTab.Running
+                FitnessActivityTab.Running,
+                FitnessActivityTab.Weight
             ),
             FitnessPresentation.activityTabs()
         )
         assertEquals("Today", FitnessActivityTab.Today.label)
         assertEquals("Weightlifting", FitnessActivityTab.Weightlifting.label)
         assertEquals("Running", FitnessActivityTab.Running.label)
-        assertEquals(3, FitnessPresentation.activityTabs().size)
+        assertEquals("Weight", FitnessActivityTab.Weight.label)
+        assertEquals(4, FitnessPresentation.activityTabs().size)
         assertEquals(FitnessActivityTab.Today, initialFitnessState(LocalDate.of(2026, 8, 26)).selectedActivityTab)
+    }
+
+    @Test
+    fun weightSummaryCalculatesLatestChangeAndSevenDayAverage() {
+        val today = LocalDate.of(2026, 9, 22)
+        val measurements = listOf(
+            weightMeasurement("2026-09-19", "241.0"),
+            weightMeasurement("2026-09-21", "239.8"),
+            weightMeasurement("2026-09-22", "238.6")
+        )
+
+        val summary = requireNotNull(
+            FitnessPresentation.weightSummary(
+                latest = measurements.last(),
+                measurements = measurements,
+                today = today
+            )
+        )
+
+        assertEquals("238.6 lb", summary.latestWeightLabel)
+        assertEquals("Down 1.2 lb since last entry", summary.previousChangeLabel)
+        assertEquals("7-day avg: 239.8 lb", summary.sevenDayAverageLabel)
+    }
+
+    @Test
+    fun weightRangeAndChartHandleEmptySingleAndMultipleMeasurements() {
+        val today = LocalDate.of(2026, 9, 22)
+        val old = weightMeasurement("2026-08-01", "250.0")
+        val one = weightMeasurement("2026-09-22", "238.6")
+        val many = listOf(old, weightMeasurement("2026-09-20", "239.1"), one)
+
+        assertEquals(listOf("2026-09-20", "2026-09-22"), FitnessPresentation.rangeFilteredMeasurements(
+            many,
+            FitnessWeightRange.SevenDays,
+            today
+        ).map { it.date })
+        assertTrue(FitnessPresentation.weightChartData(emptyList()).points.isEmpty())
+        assertEquals(1, FitnessPresentation.weightChartData(listOf(one)).points.size)
+        assertEquals(3, FitnessPresentation.weightChartData(many).points.size)
     }
 
     @Test
@@ -963,6 +1004,15 @@ class FitnessPresentationTest {
             sets = sets,
             notes = notes,
             completed = true
+        )
+    }
+
+    private fun weightMeasurement(date: String, weight: String): FitnessWeightMeasurement {
+        return FitnessWeightMeasurement(
+            id = "weight-$date",
+            date = date,
+            weight = BigDecimal(weight),
+            unit = "lb"
         )
     }
 }
