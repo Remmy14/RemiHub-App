@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -329,10 +330,12 @@ private fun WeightContent(
             val chartData = FitnessPresentation.weightChartData(state.weightMeasurements)
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("WeightContentList")
             ) {
-                item { WeightSummaryCard(summary, state.isWeightRefreshing) }
-                item {
+                item(key = "weight-summary") { WeightSummaryCard(summary, state.isWeightRefreshing) }
+                item(key = "weight-entry") {
                     WeightEntryCard(
                         value = state.todayWeightInput,
                         errorMessage = state.weightEntryErrorMessage,
@@ -342,18 +345,18 @@ private fun WeightContent(
                     )
                 }
                 if (state.weightMeasurements.isEmpty()) {
-                    item {
+                    item(key = "weight-empty-intro") {
                         EmptyState("Start tracking your weight. Record your first measurement to begin seeing your progress over time.")
                     }
                 }
-                item {
+                item(key = "weight-range-controls") {
                     WeightRangeControls(
                         selectedRange = state.selectedWeightRange,
                         onRangeSelected = onRangeSelected
                     )
                 }
-                item { WeightTrendChart(chartData) }
-                item {
+                item(key = "weight-trend-chart") { WeightTrendChart(chartData) }
+                item(key = "weight-reminder") {
                     WeightReminderCard(
                         settings = state.weightReminderSettings,
                         errorMessage = state.weightReminderErrorMessage,
@@ -362,7 +365,7 @@ private fun WeightContent(
                         onTimeChanged = onReminderTimeChanged
                     )
                 }
-                item {
+                item(key = "weight-history-title") {
                     Text(
                         text = "Recent Entries",
                         style = MaterialTheme.typography.titleMedium,
@@ -371,9 +374,14 @@ private fun WeightContent(
                 }
                 val history = FitnessPresentation.weightHistoryDescending(state.weightMeasurements)
                 if (history.isEmpty()) {
-                    item { Text("No weight entries yet.", style = MaterialTheme.typography.bodyMedium) }
+                    item(key = "weight-history-empty") {
+                        Text("No weight entries yet.", style = MaterialTheme.typography.bodyMedium)
+                    }
                 } else {
-                    items(history) { measurement ->
+                    items(
+                        items = history,
+                        key = { measurement -> measurement.id.ifBlank { measurement.date } }
+                    ) { measurement ->
                         WeightHistoryRow(measurement = measurement, onClick = { onOpenEdit(measurement) })
                     }
                 }
@@ -474,59 +482,59 @@ private fun WeightTrendChart(data: FitnessWeightChartData) {
             Spacer(modifier = Modifier.height(8.dp))
             if (data.points.isEmpty()) {
                 EmptyState("No measurements to chart yet.")
-                return@Column
-            }
-            val lineColor = MaterialTheme.colorScheme.primary
-            val pointColor = MaterialTheme.colorScheme.secondary
-            val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)
-            val labelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp)
-            ) {
-                val left = 46.dp.toPx()
-                val right = size.width - 12.dp.toPx()
-                val top = 18.dp.toPx()
-                val bottom = size.height - 32.dp.toPx()
-                val chartWidth = right - left
-                val chartHeight = bottom - top
-                val range = max(data.maxWeight - data.minWeight, 1f)
-                val axisPaint = android.graphics.Paint().apply {
-                    color = labelColor.toArgb()
-                    textSize = 11.dp.toPx()
-                }
+            } else {
+                val lineColor = MaterialTheme.colorScheme.primary
+                val pointColor = MaterialTheme.colorScheme.secondary
+                val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)
+                val labelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp)
+                ) {
+                    val left = 46.dp.toPx()
+                    val right = size.width - 12.dp.toPx()
+                    val top = 18.dp.toPx()
+                    val bottom = size.height - 32.dp.toPx()
+                    val chartWidth = right - left
+                    val chartHeight = bottom - top
+                    val range = max(data.maxWeight - data.minWeight, 1f)
+                    val axisPaint = android.graphics.Paint().apply {
+                        color = labelColor.toArgb()
+                        textSize = 11.dp.toPx()
+                    }
 
-                for (index in 0..3) {
-                    val y = top + (index / 3f) * chartHeight
-                    drawLine(gridColor, Offset(left, y), Offset(right, y), strokeWidth = 1.dp.toPx())
-                    val value = data.maxWeight - (index / 3f) * range
-                    drawContext.canvas.nativeCanvas.drawText("%.1f".format(value), 0f, y + 4.dp.toPx(), axisPaint)
-                }
+                    for (index in 0..3) {
+                        val y = top + (index / 3f) * chartHeight
+                        drawLine(gridColor, Offset(left, y), Offset(right, y), strokeWidth = 1.dp.toPx())
+                        val value = data.maxWeight - (index / 3f) * range
+                        drawContext.canvas.nativeCanvas.drawText("%.1f".format(value), 0f, y + 4.dp.toPx(), axisPaint)
+                    }
 
-                val plotted = data.points.map { point ->
-                    val x = left + FitnessPresentation.chartXFraction(point, data.points) * chartWidth
-                    val y = bottom - ((point.weight.toFloat() - data.minWeight) / range) * chartHeight
-                    Offset(x, y)
+                    val plotted = data.points.map { point ->
+                        val x = left + FitnessPresentation.chartXFraction(point, data.points) * chartWidth
+                        val y = bottom - ((point.weight.toFloat() - data.minWeight) / range) * chartHeight
+                        Offset(x, y)
+                    }
+                    plotted.zipWithNext().forEach { (start, end) ->
+                        drawLine(lineColor, start, end, strokeWidth = 3.dp.toPx())
+                    }
+                    plotted.forEach { point ->
+                        drawCircle(pointColor, radius = 4.dp.toPx(), center = point)
+                    }
+                    drawContext.canvas.nativeCanvas.drawText(
+                        data.points.first().dateLabel,
+                        left,
+                        size.height - 8.dp.toPx(),
+                        axisPaint
+                    )
+                    drawContext.canvas.nativeCanvas.drawText(
+                        data.points.last().dateLabel,
+                        right - 48.dp.toPx(),
+                        size.height - 8.dp.toPx(),
+                        axisPaint
+                    )
                 }
-                plotted.zipWithNext().forEach { (start, end) ->
-                    drawLine(lineColor, start, end, strokeWidth = 3.dp.toPx())
-                }
-                plotted.forEach { point ->
-                    drawCircle(pointColor, radius = 4.dp.toPx(), center = point)
-                }
-                drawContext.canvas.nativeCanvas.drawText(
-                    data.points.first().dateLabel,
-                    left,
-                    size.height - 8.dp.toPx(),
-                    axisPaint
-                )
-                drawContext.canvas.nativeCanvas.drawText(
-                    data.points.last().dateLabel,
-                    right - 48.dp.toPx(),
-                    size.height - 8.dp.toPx(),
-                    axisPaint
-                )
             }
         }
     }
