@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
@@ -71,6 +72,69 @@ import androidx.compose.runtime.setValue
 import android.content.pm.PackageInfo
 import android.os.Build
 import com.alex.remihub.kidsinvesting.KidsInvestingScreen
+
+internal val HomeTabletBreakpoint = 600.dp
+
+internal val HomePhoneLayoutSpec = HomeLayoutSpec(
+    mode = HomeLayoutMode.Phone,
+    columns = 2,
+    topSpacer = 64.dp,
+    logoSize = 96.dp,
+    logoEndPadding = 16.dp,
+    versionSpacer = 8.dp,
+    gridSpacer = 32.dp,
+    gridContentPadding = 8.dp,
+    gridSpacing = 16.dp,
+    cardCornerRadius = 16.dp,
+    maxGridWidth = null,
+    imageMaxSize = null,
+    imageContentScale = ContentScale.Crop
+)
+
+internal val HomeTabletLayoutSpec = HomeLayoutSpec(
+    mode = HomeLayoutMode.Tablet,
+    columns = 4,
+    topSpacer = 24.dp,
+    logoSize = 64.dp,
+    logoEndPadding = 12.dp,
+    versionSpacer = 4.dp,
+    gridSpacer = 20.dp,
+    gridContentPadding = 0.dp,
+    gridSpacing = 16.dp,
+    cardCornerRadius = 16.dp,
+    maxGridWidth = 848.dp,
+    imageMaxSize = 128.dp,
+    imageContentScale = ContentScale.Fit
+)
+
+internal enum class HomeLayoutMode {
+    Phone,
+    Tablet
+}
+
+internal data class HomeLayoutSpec(
+    val mode: HomeLayoutMode,
+    val columns: Int,
+    val topSpacer: Dp,
+    val logoSize: Dp,
+    val logoEndPadding: Dp,
+    val versionSpacer: Dp,
+    val gridSpacer: Dp,
+    val gridContentPadding: Dp,
+    val gridSpacing: Dp,
+    val cardCornerRadius: Dp,
+    val maxGridWidth: Dp?,
+    val imageMaxSize: Dp?,
+    val imageContentScale: ContentScale
+)
+
+internal fun homeLayoutSpecFor(availableWidth: Dp): HomeLayoutSpec {
+    return if (availableWidth >= HomeTabletBreakpoint) {
+        HomeTabletLayoutSpec
+    } else {
+        HomePhoneLayoutSpec
+    }
+}
 
 fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
     val modules = mutableListOf(
@@ -245,6 +309,33 @@ fun MainScreen(
         .sortedBy { it.second }
         .map { it.first }
 
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize()
+    ) {
+        val layoutSpec = homeLayoutSpecFor(maxWidth)
+
+        if (layoutSpec.mode == HomeLayoutMode.Tablet) {
+            TabletHomeScreenContent(
+                modules = modules,
+                installedVersionLabel = installedVersionLabel,
+                layoutSpec = layoutSpec
+            )
+        } else {
+            PhoneHomeScreenContent(
+                modules = modules,
+                installedVersionLabel = installedVersionLabel,
+                layoutSpec = layoutSpec
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhoneHomeScreenContent(
+    modules: List<ModuleTile>,
+    installedVersionLabel: String,
+    layoutSpec: HomeLayoutSpec
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -252,15 +343,15 @@ fun MainScreen(
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.height(64.dp))
+        Spacer(modifier = Modifier.height(layoutSpec.topSpacer))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(
                 painter = painterResource(id = R.drawable.remihub_icon),
                 contentDescription = "RemiHub Logo",
                 modifier = Modifier
-                    .size(96.dp)
-                    .padding(end = 16.dp)
+                    .size(layoutSpec.logoSize)
+                    .padding(end = layoutSpec.logoEndPadding)
             )
             Text(
                 "RemiHub",
@@ -272,7 +363,7 @@ fun MainScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(layoutSpec.versionSpacer))
 
         Text(
             text = installedVersionLabel,
@@ -286,47 +377,137 @@ fun MainScreen(
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
         )
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(layoutSpec.gridSpacer))
 
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            columns = GridCells.Fixed(layoutSpec.columns),
+            contentPadding = PaddingValues(layoutSpec.gridContentPadding),
+            verticalArrangement = Arrangement.spacedBy(layoutSpec.gridSpacing),
+            horizontalArrangement = Arrangement.spacedBy(layoutSpec.gridSpacing),
             modifier = Modifier.fillMaxSize()
         ) {
             items(modules) { module ->
-                Box(
-                    modifier = Modifier
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White)
-                        .clickable { module.onClick() }
-                ) {
-                    Image(
-                        painter = painterResource(id = module.imageRes),
-                        contentDescription = module.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .background(Color(0x99000000))
-                            .padding(8.dp)
-                    ) {
-                        Text(
-                            text = module.title,
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodyLarge,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
+                HomeModuleCard(module = module, layoutSpec = layoutSpec)
             }
+        }
+    }
+}
+
+@Composable
+private fun TabletHomeScreenContent(
+    modules: List<ModuleTile>,
+    installedVersionLabel: String,
+    layoutSpec: HomeLayoutSpec
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(modifier = Modifier.height(layoutSpec.topSpacer))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = painterResource(id = R.drawable.remihub_icon),
+                contentDescription = "RemiHub Logo",
+                modifier = Modifier
+                    .size(layoutSpec.logoSize)
+                    .padding(end = layoutSpec.logoEndPadding)
+            )
+            Text(
+                "RemiHub",
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
+            )
+        }
+
+        Spacer(modifier = Modifier.height(layoutSpec.versionSpacer))
+
+        Text(
+            text = installedVersionLabel,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+        )
+
+        Text(
+            text = "Release channel: RemiHub controlled",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+        )
+
+        Spacer(modifier = Modifier.height(layoutSpec.gridSpacer))
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(layoutSpec.columns),
+            contentPadding = PaddingValues(layoutSpec.gridContentPadding),
+            verticalArrangement = Arrangement.spacedBy(layoutSpec.gridSpacing),
+            horizontalArrangement = Arrangement.spacedBy(layoutSpec.gridSpacing),
+            modifier = Modifier
+                .weight(1f)
+                .widthIn(max = layoutSpec.maxGridWidth ?: Dp.Infinity)
+                .fillMaxWidth()
+        ) {
+            items(modules) { module ->
+                HomeModuleCard(module = module, layoutSpec = layoutSpec)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeModuleCard(
+    module: ModuleTile,
+    layoutSpec: HomeLayoutSpec
+) {
+    Box(
+        modifier = Modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(layoutSpec.cardCornerRadius))
+            .background(Color.White)
+            .clickable { module.onClick() }
+    ) {
+        if (layoutSpec.imageMaxSize == null) {
+            Image(
+                painter = painterResource(id = module.imageRes),
+                contentDescription = module.title,
+                contentScale = layoutSpec.imageContentScale,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                val imageSize = minOf(layoutSpec.imageMaxSize, maxWidth - 40.dp)
+
+                Image(
+                    painter = painterResource(id = module.imageRes),
+                    contentDescription = module.title,
+                    contentScale = layoutSpec.imageContentScale,
+                    modifier = Modifier.size(imageSize)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Color(0x99000000))
+                .padding(8.dp)
+        ) {
+            Text(
+                text = module.title,
+                color = Color.White,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
