@@ -1,6 +1,8 @@
 package com.alex.remihub.settings
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -44,11 +46,13 @@ fun SettingsScreen(
     authenticatedUser: AuthenticatedUser,
     onSignOut: () -> Unit,
     onTileOrderClick: () -> Unit,
+    onPoolMonitorClick: () -> Unit,
     onAboutClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp)
     ) {
         Text(
@@ -118,6 +122,24 @@ fun SettingsScreen(
                 modifier = Modifier.clickable {
                     onTileOrderClick()
                 }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+        ) {
+            ListItem(
+                headlineContent = { Text("Pool Monitor") },
+                supportingContent = { Text("Summer and winter scraping mode") },
+                trailingContent = {
+                    Text("›", style = MaterialTheme.typography.headlineSmall)
+                },
+                modifier = Modifier.clickable(onClick = onPoolMonitorClick)
             )
         }
 

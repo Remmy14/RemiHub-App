@@ -1,6 +1,7 @@
 package com.alex.remihub.poolmonitor
 
 import retrofit2.http.GET
+import retrofit2.http.POST
 import retrofit2.http.Query
 
 data class PoolReading(
@@ -23,6 +24,16 @@ data class ReadingsResponse(
 data class PoolDashboardResponse(
     val success: Boolean,
     val data: PoolDashboard?
+)
+
+data class PoolModeData(
+    val summerMode: Boolean?,
+    val updatedAt: String? = null
+)
+
+data class PoolModeResponse(
+    val success: Boolean,
+    val data: PoolModeData?
 )
 
 data class PoolDashboard(
@@ -54,6 +65,12 @@ data class PoolPredictedPeak(
 )
 
 interface PoolMonitorService {
+    @GET("/pool/getMode")
+    suspend fun getMode(): PoolModeResponse
+
+    @POST("/pool/setMode")
+    suspend fun setMode(@Query("summerMode") summerMode: Boolean): PoolModeResponse
+
     @GET("/pool/getLatestTemp")
     suspend fun getLatestTemp(): LatestTempResponse
 

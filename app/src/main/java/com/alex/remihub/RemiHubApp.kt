@@ -60,6 +60,7 @@ import com.alex.remihub.auth.AuthenticatedUser
 import com.alex.remihub.settings.ModuleConfig
 import com.alex.remihub.settings.SettingsRepository
 import com.alex.remihub.settings.SettingsScreen
+import com.alex.remihub.settings.PoolMonitorSettingsScreen
 import com.alex.remihub.settings.TileOrderScreen
 import com.alex.remihub.settings.AboutScreen
 import androidx.compose.runtime.collectAsState
@@ -268,6 +269,9 @@ fun RemiHubApp(
                 onTileOrderClick = {
                     navController.navigate(Screen.TileOrderSettings.route)
                 },
+                onPoolMonitorClick = {
+                    navController.navigate(Screen.PoolMonitorSettings.route)
+                },
                 onAboutClick = {
                     navController.navigate(Screen.AboutSettings.route)
                 }
@@ -276,6 +280,9 @@ fun RemiHubApp(
 
         composable(Screen.TileOrderSettings.route) {
             TileOrderScreen(defaultModules = defaultModules)
+        }
+        composable(Screen.PoolMonitorSettings.route) {
+            PoolMonitorSettingsScreen()
         }
         composable(Screen.AboutSettings.route) {
             AboutScreen(initialAvailableUpdate = availableUpdate)

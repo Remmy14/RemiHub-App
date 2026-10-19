@@ -40,6 +40,7 @@ import androidx.compose.material.pullrefresh.PullRefreshIndicator
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 
 @OptIn(ExperimentalMaterialApi::class)
@@ -56,6 +57,21 @@ fun SwimmingPoolScreen() {
     var chartKey by remember { mutableStateOf(0) }
     val chartBounds = remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var selectedRange by remember { mutableStateOf(24) }  // default to 24 hours
+    val modeRepository = remember { PoolModeRepository() }
+    var summerMode by remember { mutableStateOf<Boolean?>(null) }
+    var isModeLoading by remember { mutableStateOf(true) }
+
+    suspend fun refreshMode() {
+        isModeLoading = true
+        try {
+            summerMode = modeRepository.getMode()
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            summerMode = null
+        } finally {
+            isModeLoading = false
+        }
+    }
 
     // Swipe to refresh
     val coroutineScope = rememberCoroutineScope()
@@ -64,6 +80,7 @@ fun SwimmingPoolScreen() {
         onRefresh = {
             isRefreshing = true
             coroutineScope.launch {
+                refreshMode()
                 refreshPoolData(
                     onSuccess = { latest, data, summary ->
                         latestReading = latest
@@ -106,6 +123,7 @@ fun SwimmingPoolScreen() {
     // Auto-load on first render
     LaunchedEffect(Unit) {
         isRefreshing = true
+        refreshMode()
         refreshPoolData(
             onSuccess = { latest, data, summary ->
                 latestReading = latest
@@ -151,6 +169,24 @@ fun SwimmingPoolScreen() {
                     }
             ) {
                 Text("RemiHub Pool Monitor", style = MaterialTheme.typography.headlineLarge)
+                Spacer(modifier = Modifier.height(12.dp))
+                when (summerMode) {
+                    false -> Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                        )
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                            Text("Winter mode — scraping paused", style = MaterialTheme.typography.titleMedium)
+                            Text("Readings below are historical; new pool readings are not being collected.")
+                        }
+                    }
+                    null -> Text(
+                        if (isModeLoading) "Checking pool mode..." else "Pool mode unavailable. Refresh to try again.",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    true -> Unit
+                }
                 Spacer(modifier = Modifier.height(22.dp))
                 Text(lastUpdated, style = MaterialTheme.typography.labelSmall)
                 errorMessage?.let { message ->
@@ -203,12 +239,17 @@ fun SwimmingPoolScreen() {
                         )
                     }
                 } else {
-                    Text("Loading chart...", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (summerMode == false) "No recent readings. Pool scraping is paused."
+                        else "Loading chart...",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
                 Spacer(modifier = Modifier.height(22.dp))
                 Button(onClick = {
                     coroutineScope.launch {
                         Log.d("RemiHub", "Button clicked")
+                        refreshMode()
                         refreshPoolData(
                             onSuccess = { latest, data, summary ->
                                 latestReading = latest
