@@ -1,7 +1,12 @@
 package com.alex.remihub.finance
 
 import com.google.gson.annotations.SerializedName
+import com.google.gson.JsonObject
+import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.PATCH
+import retrofit2.http.POST
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 data class FinanceSnapshotItem(
@@ -54,6 +59,32 @@ data class FinanceHistoryPoint(
     val status: String
 )
 
+data class ManualAccount(
+    val id: String,
+    val name: String,
+    val classification: String,
+    @SerializedName("asset_category") val assetCategory: String,
+    @SerializedName("current_balance") val currentBalance: String,
+    @SerializedName("as_of_date") val asOfDate: String,
+    @SerializedName("updated_at") val updatedAt: String,
+    @SerializedName("include_in_net_worth") val includeInNetWorth: Boolean,
+    val notes: String?,
+    val active: Boolean
+)
+
+data class ManualAccountListResponse(val success: Boolean, val data: List<ManualAccount>)
+data class ManualAccountResponse(val success: Boolean, val data: ManualAccount)
+
+data class ManualAccountCreateRequest(
+    val name: String,
+    val classification: String,
+    @SerializedName("asset_category") val assetCategory: String,
+    @SerializedName("current_balance") val currentBalance: String,
+    @SerializedName("as_of_date") val asOfDate: String,
+    @SerializedName("include_in_net_worth") val includeInNetWorth: Boolean,
+    val notes: String?
+)
+
 interface FinanceService {
     @GET("/finance/summary")
     suspend fun getSummary(): FinanceSummary
@@ -62,4 +93,21 @@ interface FinanceService {
     suspend fun getHistory(
         @Query("limit") limit: Int = 24
     ): List<FinanceHistoryPoint>
+
+    @GET("/finance/manual-accounts")
+    suspend fun getManualAccounts(
+        @Query("include_archived") includeArchived: Boolean = true
+    ): ManualAccountListResponse
+
+    @GET("/finance/manual-accounts/{account_id}")
+    suspend fun getManualAccount(@Path("account_id") accountId: String): ManualAccountResponse
+
+    @POST("/finance/manual-accounts")
+    suspend fun createManualAccount(@Body request: ManualAccountCreateRequest): ManualAccountResponse
+
+    @PATCH("/finance/manual-accounts/{account_id}")
+    suspend fun updateManualAccount(
+        @Path("account_id") accountId: String,
+        @Body request: JsonObject
+    ): ManualAccountResponse
 }

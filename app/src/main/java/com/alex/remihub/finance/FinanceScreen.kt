@@ -37,7 +37,11 @@ import kotlin.math.min
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
-fun FinanceScreen() {
+fun FinanceScreen(
+    refreshToken: Int = 0,
+    canManageManualAccounts: Boolean = false,
+    onManualAccountsClick: () -> Unit = {}
+) {
     var summary by remember { mutableStateOf<FinanceSummary?>(null) }
     var history by remember { mutableStateOf<List<FinanceHistoryPoint>>(emptyList()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -72,7 +76,7 @@ fun FinanceScreen() {
         }
     )
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(refreshToken) {
         refresh()
     }
 
@@ -105,6 +109,19 @@ fun FinanceScreen() {
             )
 
             Spacer(modifier = Modifier.height(20.dp))
+
+            if (canManageManualAccounts) {
+                Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onManualAccountsClick),
+                    shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Manual Accounts", style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold)
+                        Text("View and update accounts you maintain yourself",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Spacer(modifier = Modifier.height(18.dp))
+            }
 
             when {
                 errorMessage != null -> {
@@ -600,8 +617,14 @@ fun FinanceBreakdownRow(item: FinanceSnapshotItem) {
             )
 
             val subText = listOfNotNull(
-                item.institutionLabel,
-                item.confidence.takeIf { it.isNotBlank() }
+                when (item.source) {
+                    "manual" -> "Manual"
+                    "plaid" -> "Plaid synced"
+                    "kbb" -> "KBB valuation"
+                    else -> item.institutionLabel
+                },
+                item.institutionLabel.takeIf { item.source != "manual" && it != null },
+                item.confidence.takeIf { it.isNotBlank() && it != item.source }
             ).joinToString(" • ")
 
             if (subText.isNotBlank()) {

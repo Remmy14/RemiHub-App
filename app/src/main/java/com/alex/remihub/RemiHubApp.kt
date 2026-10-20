@@ -41,6 +41,10 @@ import com.alex.remihub.speedtest.SpeedTestScreen
 import com.alex.remihub.autographs.AddAutographScreen
 import com.alex.remihub.weather.WeatherScreen
 import com.alex.remihub.finance.FinanceScreen
+import com.alex.remihub.finance.ManualAccountDetailScreen
+import com.alex.remihub.finance.ManualAccountEditorScreen
+import com.alex.remihub.finance.ManualAccountsListScreen
+import com.alex.remihub.finance.ManualAccountsViewModel
 import com.alex.remihub.fitness.FitnessActivityTab
 import com.alex.remihub.fitness.FitnessScreen
 import com.alex.remihub.notifications.NotificationRouting
@@ -69,6 +73,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 
 import android.content.pm.PackageInfo
 import android.os.Build
@@ -179,6 +184,8 @@ fun RemiHubApp(
         defaultRemiHubModules(includeAgent = isAdmin)
     }
     var fitnessRefreshToken by remember { mutableStateOf(0) }
+    var financeRefreshToken by remember { mutableStateOf(0) }
+    val manualAccountsViewModel = if (isAdmin) viewModel<ManualAccountsViewModel>() else null
     LaunchedEffect(initialFitnessTab) {
         if (initialFitnessTab == NotificationRouting.FitnessWeightTab) {
             navController.navigate(Screen.Fitness.weightRoute()) {
@@ -202,7 +209,66 @@ fun RemiHubApp(
         composable(Screen.SpeedTest.route) { SpeedTestScreen() }
         composable(Screen.Autographs.route) { AddAutographScreen() }
         composable(Screen.Weather.route) { WeatherScreen() }
-        composable(Screen.Finance.route) { FinanceScreen() }
+        composable(Screen.Finance.route) {
+            FinanceScreen(
+                refreshToken = financeRefreshToken,
+                canManageManualAccounts = isAdmin,
+                onManualAccountsClick = { navController.navigate(Screen.ManualAccounts.route) }
+            )
+        }
+        manualAccountsViewModel?.let { accountsViewModel ->
+            composable(Screen.ManualAccounts.route) {
+                ManualAccountsListScreen(
+                    viewModel = accountsViewModel,
+                    onBack = { navController.popBackStack() },
+                    onCreate = { navController.navigate(Screen.ManualAccountCreate.route) },
+                    onAccount = { id -> navController.navigate(Screen.ManualAccountDetail.routeFor(id)) }
+                )
+            }
+            composable(Screen.ManualAccountCreate.route) {
+                ManualAccountEditorScreen(
+                    accountId = null,
+                    viewModel = accountsViewModel,
+                    onBack = { navController.popBackStack() },
+                    onSaved = { saved ->
+                        financeRefreshToken += 1
+                        navController.popBackStack()
+                        navController.navigate(Screen.ManualAccountDetail.routeFor(saved.id))
+                    }
+                )
+            }
+            composable(
+                route = Screen.ManualAccountDetail.route,
+                arguments = listOf(navArgument(Screen.ManualAccountDetail.AccountIdArg) {
+                    type = NavType.StringType
+                })
+            ) { entry ->
+                val id = requireNotNull(entry.arguments?.getString(Screen.ManualAccountDetail.AccountIdArg))
+                ManualAccountDetailScreen(
+                    accountId = id,
+                    viewModel = accountsViewModel,
+                    onBack = { navController.popBackStack() },
+                    onEdit = { navController.navigate(Screen.ManualAccountEdit.routeFor(id)) }
+                )
+            }
+            composable(
+                route = Screen.ManualAccountEdit.route,
+                arguments = listOf(navArgument(Screen.ManualAccountDetail.AccountIdArg) {
+                    type = NavType.StringType
+                })
+            ) { entry ->
+                val id = requireNotNull(entry.arguments?.getString(Screen.ManualAccountDetail.AccountIdArg))
+                ManualAccountEditorScreen(
+                    accountId = id,
+                    viewModel = accountsViewModel,
+                    onBack = { navController.popBackStack() },
+                    onSaved = {
+                        financeRefreshToken += 1
+                        navController.popBackStack()
+                    }
+                )
+            }
+        }
         composable(Screen.RhStorage.route) { RhStorageStatusScreen() }
         composable(Screen.KidsInvesting.route) { KidsInvestingScreen() }
         composable(Screen.Spotify.route) { SpotifyReviewScreen() }
