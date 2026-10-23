@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -35,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +50,7 @@ import com.google.gson.JsonObject
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun AgentScreen(
@@ -317,6 +320,10 @@ private fun AgentCardDetailScreen(
 ) {
     var pendingAction by rememberSaveable { mutableStateOf<String?>(null) }
     var followUp by rememberSaveable(card.id) { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val scrollScope = rememberCoroutineScope()
+    val availableActions = card.allowedActions.filter { it != AgentActions.ADD_FOLLOW_UP }
+    val canSendFollowUp = AgentActions.ADD_FOLLOW_UP in card.allowedActions
 
     Column(
         modifier = Modifier
@@ -339,12 +346,38 @@ private fun AgentCardDetailScreen(
             }
         }
 
+        if (card.messages.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = {
+                    scrollScope.launch {
+                        // The message is immediately before the action cards and bottom spacer.
+                        val itemsAfterMessage = 1 +
+                            (if (availableActions.isNotEmpty()) 1 else 0) +
+                            (if (canSendFollowUp) 1 else 0)
+                        val latestMessageIndex = listState.layoutInfo.totalItemsCount -
+                            itemsAfterMessage - 1
+                        if (latestMessageIndex >= 0) {
+                            listState.animateScrollToItem(latestMessageIndex)
+                        }
+                    }
+                }) {
+                    Text("See latest message")
+                }
+            }
+        }
+
         if (state.isLoadingCard || state.actionInProgress != null) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -356,44 +389,8 @@ private fun AgentCardDetailScreen(
                 item { AgentErrorCard(message = message, onDismiss = onClearError) }
             }
 
-            if (card.allowedActions.isNotEmpty()) {
-                item {
-                    AgentActionSection(
-                        allowedActions = card.allowedActions,
-                        actionInProgress = state.actionInProgress,
-                        onAction = { action -> pendingAction = action }
-                    )
-                }
-            }
-
-            if (AgentActions.ADD_FOLLOW_UP in card.allowedActions) {
-                item {
-                    AgentFollowUpComposer(
-                        value = followUp,
-                        enabled = state.actionInProgress == null,
-                        onValueChange = { followUp = it.take(20_000) },
-                        onSend = {
-                            val content = followUp
-                            followUp = ""
-                            onSendFollowUp(content)
-                        }
-                    )
-                }
-            }
-
             card.latestRun?.let { run ->
                 item { AgentLatestRunCard(run = run) }
-            }
-
-            item {
-                AgentSectionTitle("Conversation", card.messages.size)
-            }
-            if (card.messages.isEmpty()) {
-                item { AgentEmptySection("No messages have been recorded yet.") }
-            } else {
-                items(card.messages, key = { it.id }) { message ->
-                    AgentMessageCard(message = message)
-                }
             }
 
             item {
@@ -418,6 +415,42 @@ private fun AgentCardDetailScreen(
                 item { AgentSectionTitle("Recent Events", card.events.size) }
                 items(card.events.takeLast(20).asReversed(), key = { it.id }) { event ->
                     AgentEventRow(event = event)
+                }
+            }
+
+            item {
+                AgentSectionTitle("Conversation", card.messages.size)
+            }
+            if (card.messages.isEmpty()) {
+                item { AgentEmptySection("No messages have been recorded yet.") }
+            } else {
+                items(card.messages, key = { it.id }) { message ->
+                    AgentMessageCard(message = message)
+                }
+            }
+
+            if (availableActions.isNotEmpty()) {
+                item {
+                    AgentActionSection(
+                        allowedActions = availableActions,
+                        actionInProgress = state.actionInProgress,
+                        onAction = { action -> pendingAction = action }
+                    )
+                }
+            }
+
+            if (canSendFollowUp) {
+                item {
+                    AgentFollowUpComposer(
+                        value = followUp,
+                        enabled = state.actionInProgress == null,
+                        onValueChange = { followUp = it.take(20_000) },
+                        onSend = {
+                            val content = followUp
+                            followUp = ""
+                            onSendFollowUp(content)
+                        }
+                    )
                 }
             }
 
@@ -464,11 +497,6 @@ private fun AgentCardHeader(card: AgentCardDetail) {
                 Spacer(modifier = Modifier.size(8.dp))
                 AgentStatusChip(status = card.status)
             }
-
-            Text(
-                text = card.description,
-                style = MaterialTheme.typography.bodyLarge
-            )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SmallInfoChip(AgentPresentation.scopeLabel(card.repositoryScope))
