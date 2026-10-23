@@ -355,15 +355,11 @@ private fun AgentCardDetailScreen(
             ) {
                 TextButton(onClick = {
                     scrollScope.launch {
-                        // The message is immediately before the action cards and bottom spacer.
-                        val itemsAfterMessage = 1 +
-                            (if (availableActions.isNotEmpty()) 1 else 0) +
-                            (if (canSendFollowUp) 1 else 0)
-                        val latestMessageIndex = listState.layoutInfo.totalItemsCount -
-                            itemsAfterMessage - 1
-                        if (latestMessageIndex >= 0) {
-                            listState.animateScrollToItem(latestMessageIndex)
-                        }
+                        // Header, optional error, and conversation title precede the messages.
+                        val latestMessageIndex = 1 +
+                            (if (state.errorMessage != null) 1 else 0) +
+                            card.messages.size
+                        listState.animateScrollToItem(latestMessageIndex)
                     }
                 }) {
                     Text("See latest message")
@@ -387,6 +383,42 @@ private fun AgentCardDetailScreen(
 
             state.errorMessage?.let { message ->
                 item { AgentErrorCard(message = message, onDismiss = onClearError) }
+            }
+
+            item {
+                AgentSectionTitle("Conversation", card.messages.size)
+            }
+            if (card.messages.isEmpty()) {
+                item { AgentEmptySection("No messages have been recorded yet.") }
+            } else {
+                items(card.messages, key = { it.id }) { message ->
+                    AgentMessageCard(message = message)
+                }
+            }
+
+            if (canSendFollowUp) {
+                item {
+                    AgentFollowUpComposer(
+                        value = followUp,
+                        enabled = state.actionInProgress == null,
+                        onValueChange = { followUp = it.take(20_000) },
+                        onSend = {
+                            val content = followUp
+                            followUp = ""
+                            onSendFollowUp(content)
+                        }
+                    )
+                }
+            }
+
+            if (availableActions.isNotEmpty()) {
+                item {
+                    AgentActionSection(
+                        allowedActions = availableActions,
+                        actionInProgress = state.actionInProgress,
+                        onAction = { action -> pendingAction = action }
+                    )
+                }
             }
 
             card.latestRun?.let { run ->
@@ -415,42 +447,6 @@ private fun AgentCardDetailScreen(
                 item { AgentSectionTitle("Recent Events", card.events.size) }
                 items(card.events.takeLast(20).asReversed(), key = { it.id }) { event ->
                     AgentEventRow(event = event)
-                }
-            }
-
-            item {
-                AgentSectionTitle("Conversation", card.messages.size)
-            }
-            if (card.messages.isEmpty()) {
-                item { AgentEmptySection("No messages have been recorded yet.") }
-            } else {
-                items(card.messages, key = { it.id }) { message ->
-                    AgentMessageCard(message = message)
-                }
-            }
-
-            if (availableActions.isNotEmpty()) {
-                item {
-                    AgentActionSection(
-                        allowedActions = availableActions,
-                        actionInProgress = state.actionInProgress,
-                        onAction = { action -> pendingAction = action }
-                    )
-                }
-            }
-
-            if (canSendFollowUp) {
-                item {
-                    AgentFollowUpComposer(
-                        value = followUp,
-                        enabled = state.actionInProgress == null,
-                        onValueChange = { followUp = it.take(20_000) },
-                        onSend = {
-                            val content = followUp
-                            followUp = ""
-                            onSendFollowUp(content)
-                        }
-                    )
                 }
             }
 
