@@ -2,6 +2,7 @@ package com.alex.remihub.common
 
 import com.alex.remihub.BuildConfig
 import com.alex.remihub.agent.AgentService
+import com.alex.remihub.bluejackets.BlueJacketsService
 import com.alex.remihub.appupdate.AppUpdateService
 import com.alex.remihub.auth.AuthService
 import com.alex.remihub.auth.FirebaseAuthInterceptor
@@ -50,6 +51,7 @@ object RetrofitClient {
 
     val authService: AuthService by lazy { retrofit.create(AuthService::class.java) }
     val agentService: AgentService by lazy { retrofit.create(AgentService::class.java) }
+    val blueJacketsService: BlueJacketsService by lazy { retrofit.create(BlueJacketsService::class.java) }
     val draftService: DraftService by lazy { retrofit.create(DraftService::class.java) }
     val poolService: PoolService by lazy { retrofit.create(PoolService::class.java) }
     val leaderboardService: LeaderboardService by lazy { retrofit.create(LeaderboardService::class.java) }

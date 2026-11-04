@@ -52,6 +52,7 @@ sealed class Screen(val route: String) {
         }
     }
     object Mead : Screen("mead")
+    object BlueJackets : Screen("blue_jackets")
     object Agent : Screen("agent")
 
     // Settings sub screens

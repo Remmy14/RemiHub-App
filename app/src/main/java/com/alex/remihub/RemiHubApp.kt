@@ -53,6 +53,7 @@ import com.alex.remihub.spotify.SpotifyReviewScreen
 import com.alex.remihub.vehicles.VehiclesScreen
 import com.alex.remihub.weightlifting.WeightliftingScreen
 import com.alex.remihub.mead.MeadScreen
+import com.alex.remihub.bluejackets.BlueJacketsScreen
 
 // App Update
 import android.content.Context
@@ -159,7 +160,8 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
         ModuleConfig(Screen.Spotify.route, "Spotify", R.drawable.spotify_icon, 12),
         ModuleConfig(Screen.Fitness.route, "Fitness", R.drawable.fitness_icon, 13),
         ModuleConfig(Screen.Vehicles.route, "Vehicles", R.drawable.vehicles_icon, 14),
-        ModuleConfig(Screen.Mead.route, "Mead", R.drawable.mead_icon, 15)
+        ModuleConfig(Screen.Mead.route, "Mead", R.drawable.mead_icon, 15),
+        ModuleConfig(Screen.BlueJackets.route, "Blue Jackets", R.drawable.blue_jackets_icon, 17)
     )
 
     if (includeAgent) {
@@ -325,6 +327,7 @@ fun RemiHubApp(
             )
         }
         composable(Screen.Mead.route) { MeadScreen() }
+        composable(Screen.BlueJackets.route) { BlueJacketsScreen() }
         if (isAdmin) {
             composable(Screen.Agent.route) { AgentScreen() }
         }
