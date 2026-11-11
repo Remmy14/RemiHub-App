@@ -13,8 +13,10 @@ percentage use completed games only. Season breakdowns use
 - Game details expose `OTL` but do not distinguish overtime from shootout. The
   Android screen presents the combined designation.
 - Individual scoring events are not exposed by the game statistics response.
-- `by_opponent` is combined across game types. The screen labels opponent
-  records **Combined** even when regular-season or playoff totals are selected.
+- Opponent records use `by_opponent`, `by_opponent_regular_season`, or
+  `by_opponent_playoffs` according to the competition selector. Opponent game
+  lists use Attended schedule rows for each season, loaded on first drill-down.
+  Individual game statistics are requested only when an Attended game is opened.
 
 The client cannot validate the deployed backend in its network-denied build
 sandbox. RemiHub QA must confirm authenticated game, attendance, summary, and

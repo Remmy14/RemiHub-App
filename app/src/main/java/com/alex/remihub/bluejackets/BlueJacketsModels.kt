@@ -90,7 +90,9 @@ data class JacketsSummary(
     @SerializedName("available_game_counts") val availableGameCounts: JacketsAvailableGameCounts,
     @SerializedName("by_opponent") val byOpponent: Map<String, JacketsTotals>,
     @SerializedName("regular_season") val regularSeason: JacketsTotals,
-    val playoffs: JacketsTotals
+    val playoffs: JacketsTotals,
+    @SerializedName("by_opponent_regular_season") val byOpponentRegularSeason: Map<String, JacketsTotals>? = null,
+    @SerializedName("by_opponent_playoffs") val byOpponentPlayoffs: Map<String, JacketsTotals>? = null
 ) {
     val combined: JacketsTotals get() = JacketsTotals(
         gamesAttended, pendingAttendedGames, wins, regulationLosses, otShootoutLosses,
@@ -107,6 +109,28 @@ fun JacketsSummary.totalsFor(view: JacketsView): JacketsTotals = when (view) {
     JacketsView.Combined -> combined
     JacketsView.Regular -> regularSeason
     JacketsView.Playoffs -> playoffs
+}
+
+fun JacketsSummary.opponentsFor(view: JacketsView): Map<String, JacketsTotals> = when (view) {
+    JacketsView.Combined -> byOpponent
+    JacketsView.Regular -> byOpponentRegularSeason.orEmpty()
+    JacketsView.Playoffs -> byOpponentPlayoffs.orEmpty()
+}
+
+fun attendedOpponentGames(games: Collection<JacketsGame>, opponent: String, view: JacketsView): List<JacketsGame> =
+    games.asSequence()
+        .filter { it.attendanceStatus == "attended" && it.opponent.equals(opponent, ignoreCase = true) }
+        .filter { view == JacketsView.Combined || it.gameType == (if (view == JacketsView.Regular) 2 else 3) }
+        .sortedWith(compareBy<JacketsGame> { it.gameDate }.thenBy { it.startTimeUtc }.thenBy { it.id })
+        .toList()
+
+fun finalizedGameStats(stats: JacketsGameStats?): JacketsGameStats? = stats?.takeIf {
+    it.fetchedAt != null && (it.result == "W" || it.result == "L" || it.result == "OTL")
+}
+
+fun gameScore(stats: JacketsGameStats?): String? = finalizedGameStats(stats)?.let {
+    if (it.goalsFor != null && it.goalsAgainst != null) "${it.goalsFor}–${it.goalsAgainst}"
+    else null
 }
 
 fun seasonId(year: Int): Int = year * 10000 + year + 1

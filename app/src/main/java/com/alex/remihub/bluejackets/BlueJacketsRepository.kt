@@ -7,6 +7,8 @@ import java.io.IOException
 
 interface BlueJacketsDataSource {
     suspend fun games(season: Int): List<JacketsGame>
+    suspend fun attendedGames(season: Int): List<JacketsGame> =
+        games(season).filter { it.attendanceStatus == "attended" }
     suspend fun summary(season: Int? = null): JacketsSummary
     suspend fun setAttendance(gameId: Long, status: String)
     suspend fun removeAttendance(gameId: Long)
@@ -20,6 +22,9 @@ class BlueJacketsRepository(
     private val gson: Gson = Gson()
 ) : BlueJacketsDataSource {
     override suspend fun games(season: Int): List<JacketsGame> = service.games(season).data
+
+    override suspend fun attendedGames(season: Int): List<JacketsGame> =
+        service.games(season, "attended").data
 
     override suspend fun summary(season: Int?): JacketsSummary = service.summary(season).data
 

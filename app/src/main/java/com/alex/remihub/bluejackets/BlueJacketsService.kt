@@ -10,7 +10,10 @@ import retrofit2.http.Query
 
 interface BlueJacketsService {
     @GET("blue-jackets/games")
-    suspend fun games(@Query("season") season: Int): JacketsResponse<List<JacketsGame>>
+    suspend fun games(
+        @Query("season") season: Int,
+        @Query("attendance") attendance: String? = null
+    ): JacketsResponse<List<JacketsGame>>
 
     @PUT("blue-jackets/games/{game_id}/attendance")
     suspend fun setAttendance(
