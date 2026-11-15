@@ -306,8 +306,9 @@ private fun AgentCardSummaryRow(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (run.phase == "review") run.independentReview?.let { review ->
-                    Text("Review: ${review.stringAt("decision") ?: review.stringAt("verdict") ?: if (run.status == "failed") "execution failed" else "pending"}",
+                if (run.phase == "review") {
+                    val review = run.independentReview
+                    Text("Review: ${review?.stringAt("decision") ?: review?.stringAt("verdict") ?: if (run.status == "failed") "Execution failed" else "Not reviewed"}",
                         style = MaterialTheme.typography.labelMedium)
                 }
                 run.errorMessage?.takeIf { it.isNotBlank() }?.let { error ->
@@ -670,8 +671,9 @@ private fun AgentLatestRunCard(run: AgentLatestRun) {
             run.errorMessage?.takeIf { it.isNotBlank() }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error)
             }
-            run.independentReview?.let { review ->
-                Text("Review: ${review.stringAt("decision") ?: review.stringAt("verdict") ?: "pending"}")
+            if (run.phase == "review") {
+                val review = run.independentReview
+                Text("Review: ${review?.stringAt("decision") ?: review?.stringAt("verdict") ?: if (run.status == "failed") "Execution failed" else "Not reviewed"}")
             }
         }
     }

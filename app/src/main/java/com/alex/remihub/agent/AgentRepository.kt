@@ -9,20 +9,36 @@ class AgentRepository(
     private val service: AgentService = RetrofitClient.agentService,
     private val gson: Gson = Gson()
 ) {
+    private val cardStatuses = setOf("planning_queued", "planning", "awaiting_feedback",
+        "awaiting_implementation_approval", "implementation_queued", "implementing", "review_queued",
+        "reviewing", "review_ready", "review_corrections_paused", "deployment_queued", "deploying",
+        "blocked", "completed", "failed", "cancelled", "closed")
+    private val runStatuses = setOf("queued", "claimed", "running", "succeeded", "failed", "blocked", "cancelled")
     suspend fun listCards(includeClosed: Boolean): List<AgentCardSummary> {
-        return service.listCards(includeClosed).data
+        return validatedList(service.listCards(includeClosed))
+    }
+
+    internal fun validatedList(response: AgentCardListResponse): List<AgentCardSummary> {
+        require(response.success) { "Agent card list response was unsuccessful." }
+        val cards = response.data as List<AgentCardSummary?>?
+            ?: error("Agent card list is missing required data.")
+        return cards.map { card ->
+            requireNotNull(card) { "Agent card list contains a null card." }
+            validateCard(card)
+            card
+        }
     }
 
     suspend fun getCard(cardId: String): AgentCardDetail {
-        return service.getCard(cardId).data
+        return validatedDetail(service.getCard(cardId))
     }
 
     suspend fun createCard(request: AgentCardCreateRequest): AgentCardDetail {
-        return service.createCard(request).data
+        return validatedDetail(service.createCard(request))
     }
 
     suspend fun addFollowUp(cardId: String, request: AgentMessageCreateRequest): AgentCardDetail {
-        return service.addFollowUp(cardId, request).data
+        return validatedDetail(service.addFollowUp(cardId, request))
     }
 
     suspend fun performAction(
@@ -34,24 +50,60 @@ class AgentRepository(
         val request = AgentDecisionRequest(notes = notes?.takeIf { it.isNotBlank() })
         val cardId = card.id
         return when (action) {
-            AgentActions.APPROVE_IMPLEMENTATION -> service.approveImplementation(cardId, request).data
-            AgentActions.APPROVE_DEPLOYMENT -> service.approveDeployment(cardId, request).data
-            AgentActions.RETRY -> service.retryCard(cardId, request).data
-            AgentActions.CANCEL -> service.cancelCard(cardId, request).data
-            AgentActions.CLOSE -> service.closeCard(cardId, request).data
-            AgentActions.RETURN_TO_IMPLEMENTATION -> service.returnToImplementation(cardId,
-                AgentMessageCreateRequest(content = notes?.trim().orEmpty())).data
+            AgentActions.APPROVE_IMPLEMENTATION -> validatedDetail(service.approveImplementation(cardId, request))
+            AgentActions.APPROVE_DEPLOYMENT -> validatedDetail(service.approveDeployment(cardId, request))
+            AgentActions.RETRY -> validatedDetail(service.retryCard(cardId, request))
+            AgentActions.CANCEL -> validatedDetail(service.cancelCard(cardId, request))
+            AgentActions.CLOSE -> validatedDetail(service.closeCard(cardId, request))
+            AgentActions.RETURN_TO_IMPLEMENTATION -> validatedDetail(service.returnToImplementation(cardId,
+                AgentMessageCreateRequest(content = notes?.trim().orEmpty())))
             AgentActions.RETRY_GITHUB_SYNC -> {
                 val runId = card.deploymentRecovery?.deploymentRunId?.takeIf { it.isNotBlank() }
                     ?: error("Deployment recovery details are unavailable. Refresh the card.")
-                service.retryGithubSync(cardId, runId, request).data
+                validatedDetail(service.retryGithubSync(cardId, runId, request))
             }
             AgentActions.RETRY_REVIEW, AgentActions.CONTINUE_CORRECTIONS -> {
                 val review = AgentReviewPolicy.request(card, action, notes, findingIndexes)
-                if (action == AgentActions.RETRY_REVIEW) service.retryReview(cardId, review.first, review.second).data
-                else service.continueCorrections(cardId, review.first, review.second).data
+                if (action == AgentActions.RETRY_REVIEW) validatedDetail(service.retryReview(cardId, review.first, review.second))
+                else validatedDetail(service.continueCorrections(cardId, review.first, review.second))
             }
             else -> error("Unsupported Agent action: $action")
+        }
+    }
+
+    private fun validatedDetail(response: AgentCardResponse): AgentCardDetail {
+        require(response.success) { "Agent card response was unsuccessful." }
+        val card = response.data as AgentCardDetail? ?: error("Agent card response is missing required data.")
+        validateCardFields(card.id, card.title, card.description, card.status, card.repositoryScope,
+            card.revision, card.baseBranch, card.createdBy, card.createdAt, card.updatedAt,
+            card.allowedActions, card.latestRun)
+        require((card.messages as List<AgentMessage>?) != null &&
+            (card.runs as List<AgentRun>?) != null &&
+            (card.approvals as List<AgentApproval>?) != null &&
+            (card.events as List<AgentEvent>?) != null) { "Agent card history is malformed." }
+        return card
+    }
+
+    private fun validateCard(card: AgentCardSummary) {
+        validateCardFields(card.id, card.title, card.description, card.status, card.repositoryScope,
+            card.revision, card.baseBranch, card.createdBy, card.createdAt, card.updatedAt,
+            card.allowedActions, card.latestRun)
+    }
+
+    private fun validateCardFields(id: String?, title: String?, description: String?, status: String?,
+        repositoryScope: String?, revision: Int, baseBranch: String?, createdBy: String?,
+        createdAt: String?, updatedAt: String?, allowedActions: List<String>?, latestRun: AgentLatestRun?) {
+        require(id?.isNotBlank() == true && title?.isNotBlank() == true && description != null &&
+            status in cardStatuses && repositoryScope in setOf("auto", "backend", "android", "backend_and_android") && revision >= 1 &&
+            baseBranch != null && createdBy?.isNotBlank() == true && createdAt?.isNotBlank() == true &&
+            updatedAt?.isNotBlank() == true && allowedActions != null) { "Agent card response has missing or invalid required fields." }
+        latestRun?.let { run ->
+            require((run.id as String?)?.isNotBlank() == true &&
+                run.phase in setOf("planning", "implementation", "review", "deployment") &&
+                run.status in runStatuses &&
+                run.cardRevision >= 1 && run.attemptCount >= 0 &&
+                (run.createdAt as String?)?.isNotBlank() == true &&
+                (run.updatedAt as String?)?.isNotBlank() == true) { "Agent latest run is malformed." }
         }
     }
 

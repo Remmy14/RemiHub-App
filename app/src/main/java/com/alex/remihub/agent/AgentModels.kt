@@ -2,6 +2,7 @@ package com.alex.remihub.agent
 
 import com.google.gson.JsonObject
 import com.google.gson.annotations.SerializedName
+import com.google.gson.annotations.JsonAdapter
 
 data class AgentCardCreateRequest(
     val title: String,
@@ -36,14 +37,16 @@ data class AgentDeploymentRecovery(
     @SerializedName("production_deployed") val productionDeployed: Boolean = false
 )
 
+@JsonAdapter(AgentCardListResponseAdapter::class)
 data class AgentCardListResponse(
     val success: Boolean = false,
-    val data: List<AgentCardSummary> = emptyList()
+    val data: List<AgentCardSummary>
 )
 
+@JsonAdapter(AgentCardResponseAdapter::class)
 data class AgentCardResponse(
     val success: Boolean = false,
-    val data: AgentCardDetail = AgentCardDetail()
+    val data: AgentCardDetail
 )
 
 data class AgentErrorResponse(
@@ -144,6 +147,7 @@ data class AgentLatestRun(
     val createdAt: String = "",
     @SerializedName("updated_at")
     val updatedAt: String = "",
+    @JsonAdapter(OptionalJsonObjectAdapter::class)
     @SerializedName("independent_review") val independentReview: JsonObject? = null
 )
 
@@ -196,6 +200,7 @@ data class AgentRun(
     val errorMessage: String? = null,
     @SerializedName("result_metadata")
     val resultMetadata: JsonObject = JsonObject(),
+    @JsonAdapter(OptionalJsonObjectAdapter::class)
     @SerializedName("independent_review") val independentReview: JsonObject? = null,
     @SerializedName("created_at")
     val createdAt: String = "",

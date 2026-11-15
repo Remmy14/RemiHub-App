@@ -2,6 +2,7 @@ package com.alex.remihub.agent
 
 import com.google.gson.JsonObject
 import com.google.gson.annotations.SerializedName
+import com.google.gson.annotations.JsonAdapter
 
 data class CodexQuotaResponse(val data: CodexQuota)
 data class CodexSummaryResponse(val data: CodexSummary)
@@ -13,6 +14,8 @@ data class CodexQuota(
     @SerializedName("collected_at") val collectedAt: String?,
     @SerializedName("last_attempt_at") val lastAttemptAt: String?,
     @SerializedName("error_code") val errorCode: String?,
+    @SerializedName("account_id") val accountId: String?,
+    @SerializedName("freshness_seconds") val freshnessSeconds: Int?,
     val buckets: List<CodexQuotaBucket>,
     @SerializedName("ordinary_usage_allowed") val ordinaryUsageAllowed: Boolean?,
     @SerializedName("available_reset_credits") val availableResetCredits: Int?,
@@ -21,7 +24,7 @@ data class CodexQuota(
 data class CodexQuotaBucket(
     @SerializedName("limit_id") val limitId: String?, @SerializedName("limit_name") val limitName: String?,
     @SerializedName("model_slug") val modelSlug: String?, @SerializedName("plan_type") val planType: String?,
-    val windows: List<CodexQuotaWindow>, val credits: JsonObject?
+    val windows: List<CodexQuotaWindow>, @JsonAdapter(OptionalJsonObjectAdapter::class) val credits: JsonObject?
 )
 data class CodexQuotaWindow(
     val name: String, @SerializedName("used_percent") val usedPercent: Int?,

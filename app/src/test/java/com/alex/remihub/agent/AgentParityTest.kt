@@ -36,8 +36,13 @@ class AgentParityTest {
     }
 
     @Test fun deploymentRecoveryAndUsageContractsDeserialize() {
-        val detail = gson.fromJson("""{"data":{"deployment_recovery":{"github_sync_status":"failed_retryable","retryable":true,"deployment_run_id":"run","production_deployed":true},"allowed_actions":["retry_github_sync"]}}""", AgentCardResponse::class.java)
-        assertEquals("run", detail.data.deploymentRecovery?.deploymentRunId)
+        val detail = gson.fromJson("""{"success":true,"data":{"id":"11111111-1111-1111-1111-111111111111",
+          "title":"Deployment recovery","description":"Retry sync","status":"failed","repository_scope":"android",
+          "revision":1,"base_branch":"master","created_by":"22222222-2222-2222-2222-222222222222",
+          "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:01:00Z",
+          "deployment_recovery":{"github_sync_status":"failed_retryable","retryable":true,"deployment_run_id":"33333333-3333-3333-3333-333333333333","production_deployed":true},
+          "allowed_actions":["retry_github_sync"]}}""", AgentCardResponse::class.java)
+        assertEquals("33333333-3333-3333-3333-333333333333", detail.data.deploymentRecovery?.deploymentRunId)
         assertEquals(listOf(AgentActions.RETRY_GITHUB_SYNC), detail.data.allowedActions)
         val quota = gson.fromJson("""{"data":{"status":"stale","source":"collector","buckets":[{"windows":[{"name":"weekly","used_percent":35,"status":"available"}]}]}}""", CodexQuotaResponse::class.java)
         assertEquals(65, CodexUsageMath.remaining(quota.data.buckets.single().windows.single().usedPercent, "available"))
