@@ -21,4 +21,11 @@ class AgentPresentationTest {
         assertTrue(AgentPresentation.isDestructiveAction(AgentActions.CANCEL))
         assertFalse(AgentPresentation.isDestructiveAction(AgentActions.RETRY))
     }
+
+    @Test
+    fun staleOrRefreshingCardCannotOfferLifecycleActions() {
+        assertTrue(AgentUiState().canActOnCard())
+        assertFalse(AgentUiState(cardStale = true).canActOnCard())
+        assertFalse(AgentUiState(isLoadingCard = true).canActOnCard())
+    }
 }

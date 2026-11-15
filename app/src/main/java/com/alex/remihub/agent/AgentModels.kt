@@ -20,6 +20,22 @@ data class AgentDecisionRequest(
     val notes: String? = null
 )
 
+data class AgentReviewActionRequest(
+    @SerializedName("candidate_digest") val candidateDigest: String,
+    val notes: String? = null,
+    @SerializedName("finding_indexes") val findingIndexes: List<Int>? = null
+)
+
+data class AgentDeploymentRecovery(
+    @SerializedName("github_sync_status") val githubSyncStatus: String = "",
+    val retryable: Boolean = false,
+    @SerializedName("blocker_code") val blockerCode: String? = null,
+    @SerializedName("last_error") val lastError: String? = null,
+    @SerializedName("candidate_commit") val candidateCommit: String? = null,
+    @SerializedName("deployment_run_id") val deploymentRunId: String = "",
+    @SerializedName("production_deployed") val productionDeployed: Boolean = false
+)
+
 data class AgentCardListResponse(
     val success: Boolean = false,
     val data: List<AgentCardSummary> = emptyList()
@@ -67,7 +83,8 @@ data class AgentCardSummary(
     @SerializedName("allowed_actions")
     val allowedActions: List<String> = emptyList(),
     @SerializedName("latest_run")
-    val latestRun: AgentLatestRun? = null
+    val latestRun: AgentLatestRun? = null,
+    @SerializedName("deployment_recovery") val deploymentRecovery: AgentDeploymentRecovery? = null
 )
 
 data class AgentCardDetail(
@@ -104,6 +121,7 @@ data class AgentCardDetail(
     val allowedActions: List<String> = emptyList(),
     @SerializedName("latest_run")
     val latestRun: AgentLatestRun? = null,
+    @SerializedName("deployment_recovery") val deploymentRecovery: AgentDeploymentRecovery? = null,
     val messages: List<AgentMessage> = emptyList(),
     val runs: List<AgentRun> = emptyList(),
     val approvals: List<AgentApproval> = emptyList(),
@@ -125,7 +143,8 @@ data class AgentLatestRun(
     @SerializedName("created_at")
     val createdAt: String = "",
     @SerializedName("updated_at")
-    val updatedAt: String = ""
+    val updatedAt: String = "",
+    @SerializedName("independent_review") val independentReview: JsonObject? = null
 )
 
 data class AgentMessage(
@@ -177,6 +196,7 @@ data class AgentRun(
     val errorMessage: String? = null,
     @SerializedName("result_metadata")
     val resultMetadata: JsonObject = JsonObject(),
+    @SerializedName("independent_review") val independentReview: JsonObject? = null,
     @SerializedName("created_at")
     val createdAt: String = "",
     @SerializedName("updated_at")
@@ -221,4 +241,8 @@ object AgentActions {
     const val RETRY = "retry"
     const val CANCEL = "cancel"
     const val CLOSE = "close"
+    const val RETRY_REVIEW = "retry_review"
+    const val CONTINUE_CORRECTIONS = "continue_corrections"
+    const val RETURN_TO_IMPLEMENTATION = "return_to_implementation"
+    const val RETRY_GITHUB_SYNC = "retry_github_sync"
 }

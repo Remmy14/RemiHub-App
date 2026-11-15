@@ -57,4 +57,25 @@ interface AgentService {
         @Path("card_id") cardId: String,
         @Body request: AgentDecisionRequest
     ): AgentCardResponse
+
+    @POST("agent/cards/{card_id}/return-to-implementation")
+    suspend fun returnToImplementation(@Path("card_id") cardId: String, @Body request: AgentMessageCreateRequest): AgentCardResponse
+
+    @POST("agent/cards/{card_id}/reviews/{review_run_id}/retry")
+    suspend fun retryReview(@Path("card_id") cardId: String, @Path("review_run_id") runId: String,
+                            @Body request: AgentReviewActionRequest): AgentCardResponse
+
+    @POST("agent/cards/{card_id}/reviews/{review_run_id}/continue-corrections")
+    suspend fun continueCorrections(@Path("card_id") cardId: String, @Path("review_run_id") runId: String,
+                                    @Body request: AgentReviewActionRequest): AgentCardResponse
+
+    @POST("agent/cards/{card_id}/deployments/{deployment_run_id}/retry-github-sync")
+    suspend fun retryGithubSync(@Path("card_id") cardId: String, @Path("deployment_run_id") runId: String,
+                                @Body request: AgentDecisionRequest): AgentCardResponse
+
+    @GET("agent/usage/quota") suspend fun quota(): CodexQuotaResponse
+    @GET("agent/usage/summary") suspend fun usageSummary(@Query("from_time") from: String, @Query("to_time") to: String): CodexSummaryResponse
+    @GET("agent/usage/executions") suspend fun executions(@Query("from_time") from: String, @Query("to_time") to: String,
+        @Query("card_id") cardId: String?, @Query("limit") limit: Int, @Query("offset") offset: Int): CodexExecutionsResponse
+    @GET("agent/usage/configuration") suspend fun configuration(): CodexConfigurationResponse
 }

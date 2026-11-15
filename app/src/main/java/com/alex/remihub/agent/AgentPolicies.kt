@@ -6,6 +6,8 @@ object AgentAccessPolicy {
     }
 }
 
+fun AgentUiState.canActOnCard(): Boolean = !cardStale && !isLoadingCard
+
 object AgentPresentation {
     private val activeStatuses = setOf(
         "planning_queued",
@@ -38,6 +40,10 @@ object AgentPresentation {
             AgentActions.CANCEL -> "Cancel Card"
             AgentActions.CLOSE -> "Close Card"
             AgentActions.ADD_FOLLOW_UP -> "Send Follow-up"
+            AgentActions.RETRY_REVIEW -> "Retry Review"
+            AgentActions.CONTINUE_CORRECTIONS -> "Continue Corrections"
+            AgentActions.RETURN_TO_IMPLEMENTATION -> "Return to Implementation"
+            AgentActions.RETRY_GITHUB_SYNC -> "Retry GitHub Sync"
             else -> humanize(value)
         }
     }

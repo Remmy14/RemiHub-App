@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,9 +36,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -58,15 +63,24 @@ fun AgentScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val selectedCard = state.selectedCard
+    var usageOpen by rememberSaveable { mutableStateOf(false) }
+    var usageCardId by rememberSaveable { mutableStateOf<String?>(null) }
 
-    if (selectedCard == null) {
+    if (usageOpen || usageCardId != null) {
+        BackHandler { usageOpen = false; usageCardId = null }
+        Column {
+            TextButton(onClick = { usageOpen = false; usageCardId = null }) { Text("‹ Cards") }
+            CodexUsageScreen(cardId = usageCardId, viewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "agent-usage-${usageCardId ?: "all"}"))
+        }
+    } else if (selectedCard == null) {
         AgentCardListScreen(
             state = state,
             onRefresh = viewModel::refreshCards,
             onIncludeClosedChange = viewModel::setIncludeClosed,
             onSelectCard = viewModel::selectCard,
             onCreateCard = viewModel::createCard,
-            onClearError = viewModel::clearError
+            onClearError = viewModel::clearError,
+            onUsage = { usageOpen = true }
         )
     } else {
         BackHandler(onBack = viewModel::clearSelection)
@@ -77,7 +91,8 @@ fun AgentScreen(
             onRefresh = { viewModel.selectCard(selectedCard.id) },
             onSendFollowUp = viewModel::sendFollowUp,
             onPerformAction = viewModel::performAction,
-            onClearError = viewModel::clearError
+            onClearError = viewModel::clearError,
+            onUsage = { usageCardId = selectedCard.id }
         )
     }
 }
@@ -89,7 +104,8 @@ private fun AgentCardListScreen(
     onIncludeClosedChange: (Boolean) -> Unit,
     onSelectCard: (String) -> Unit,
     onCreateCard: (String, String) -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
+    onUsage: () -> Unit
 ) {
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -124,6 +140,8 @@ private fun AgentCardListScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        OutlinedButton(onClick = onUsage, modifier = Modifier.fillMaxWidth()) { Text("Codex Usage") }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -157,6 +175,10 @@ private fun AgentCardListScreen(
             Spacer(modifier = Modifier.height(10.dp))
             AgentErrorCard(message = message, onDismiss = onClearError)
         }
+        if (state.cardsStale) Text("Card list may be stale. Refresh to retry.", color = MaterialTheme.colorScheme.error)
+        if (state.requestedCardId != null && state.isLoadingCard && state.selectedCard == null) {
+            Text("Loading card details…")
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -165,6 +187,10 @@ private fun AgentCardListScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
+            }
+
+            state.cards.isEmpty() && state.errorMessage != null -> {
+                AgentEmptySection("Agent cards are unavailable. Refresh to retry.")
             }
 
             state.cards.isEmpty() -> {
@@ -280,6 +306,10 @@ private fun AgentCardSummaryRow(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (run.phase == "review") run.independentReview?.let { review ->
+                    Text("Review: ${review.stringAt("decision") ?: review.stringAt("verdict") ?: if (run.status == "failed") "execution failed" else "pending"}",
+                        style = MaterialTheme.typography.labelMedium)
+                }
                 run.errorMessage?.takeIf { it.isNotBlank() }?.let { error ->
                     Text(
                         text = error,
@@ -315,15 +345,18 @@ private fun AgentCardDetailScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onSendFollowUp: (String) -> Unit,
-    onPerformAction: (String, String?) -> Unit,
-    onClearError: () -> Unit
+    onPerformAction: (String, String?, List<Int>?) -> Unit,
+    onClearError: () -> Unit,
+    onUsage: () -> Unit
 ) {
     var pendingAction by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(card.id, card.revision, card.latestRun?.id, card.latestRun?.status, state.cardStale) { pendingAction = null }
     var followUp by rememberSaveable(card.id) { mutableStateOf("") }
     val listState = rememberLazyListState()
     val scrollScope = rememberCoroutineScope()
-    val availableActions = card.allowedActions.filter { it != AgentActions.ADD_FOLLOW_UP }
-    val canSendFollowUp = AgentActions.ADD_FOLLOW_UP in card.allowedActions
+    val cardReady = state.canActOnCard()
+    val availableActions = if (cardReady) card.allowedActions.filter { it != AgentActions.ADD_FOLLOW_UP } else emptyList()
+    val canSendFollowUp = cardReady && AgentActions.ADD_FOLLOW_UP in card.allowedActions
 
     Column(
         modifier = Modifier
@@ -370,6 +403,7 @@ private fun AgentCardDetailScreen(
         if (state.isLoadingCard || state.actionInProgress != null) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
+        if (state.cardStale) Text("Card details may be stale. Refresh before taking action.", color = MaterialTheme.colorScheme.error)
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -380,6 +414,7 @@ private fun AgentCardDetailScreen(
             item {
                 AgentCardHeader(card = card)
             }
+            item { OutlinedButton(onClick = onUsage, modifier = Modifier.fillMaxWidth()) { Text("Card Codex Usage") } }
 
             state.errorMessage?.let { message ->
                 item { AgentErrorCard(message = message, onDismiss = onClearError) }
@@ -424,6 +459,7 @@ private fun AgentCardDetailScreen(
             card.latestRun?.let { run ->
                 item { AgentLatestRunCard(run = run) }
             }
+            card.deploymentRecovery?.let { recovery -> item { AgentDeploymentRecoveryCard(recovery) } }
 
             item {
                 AgentSectionTitle("Run History", card.runs.size)
@@ -445,7 +481,7 @@ private fun AgentCardDetailScreen(
 
             if (card.events.isNotEmpty()) {
                 item { AgentSectionTitle("Recent Events", card.events.size) }
-                items(card.events.takeLast(20).asReversed(), key = { it.id }) { event ->
+                items(card.events.asReversed(), key = { it.id }) { event ->
                     AgentEventRow(event = event)
                 }
             }
@@ -454,13 +490,14 @@ private fun AgentCardDetailScreen(
         }
     }
 
-    pendingAction?.let { action ->
+    pendingAction?.takeIf { cardReady }?.let { action ->
         AgentActionDialog(
             action = action,
+            card = card,
             onDismiss = { pendingAction = null },
-            onConfirm = { notes ->
+            onConfirm = { notes, indexes ->
                 pendingAction = null
-                onPerformAction(action, notes)
+                onPerformAction(action, notes, indexes)
             }
         )
     }
@@ -633,6 +670,9 @@ private fun AgentLatestRunCard(run: AgentLatestRun) {
             run.errorMessage?.takeIf { it.isNotBlank() }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error)
             }
+            run.independentReview?.let { review ->
+                Text("Review: ${review.stringAt("decision") ?: review.stringAt("verdict") ?: "pending"}")
+            }
         }
     }
 }
@@ -681,6 +721,7 @@ private fun AgentMessageCard(message: AgentMessage) {
 
 @Composable
 private fun AgentRunCard(run: AgentRun) {
+    var detailsOpen by rememberSaveable(run.id) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -718,6 +759,35 @@ private fun AgentRunCard(run: AgentRun) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            if (run.phase == "review") {
+                val review = run.independentReview ?: run.resultMetadata.objectAt("independent_review")
+                review?.let { evidence ->
+                    Text("Decision: ${evidence.stringAt("decision") ?: evidence.stringAt("verdict") ?: "unavailable"}", fontWeight = FontWeight.Bold)
+                    evidence.stringAt("summary")?.let { Text(it) }
+                    Text("Review attempt: ${evidence.get("review_attempt") ?: "unavailable"} · Correction allowance: ${evidence.get("correction_allowance") ?: "unavailable"}")
+                    Text("Candidate digest: ${evidence.stringAt("candidate_digest") ?: "unavailable"}")
+                    evidence.get("findings")?.takeIf { it.isJsonArray }?.asJsonArray?.forEachIndexed { index, raw ->
+                        if (raw.isJsonObject) {
+                            val finding = raw.asJsonObject
+                            Text("Finding ${index + 1}: ${finding.stringAt("file") ?: finding.stringAt("path") ?: ""}", fontWeight = FontWeight.Bold)
+                            Text(finding.stringAt("issue") ?: finding.stringAt("description") ?: "Issue unavailable")
+                            Text("Required: ${finding.stringAt("required_change") ?: finding.stringAt("correction") ?: "unavailable"}")
+                        }
+                    }
+                    evidence.stringAt("failure_type")?.let { Text("Review failure: $it", color = MaterialTheme.colorScheme.error) }
+                }
+                run.resultMetadata.get("review_executions")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { failure ->
+                    if (failure.isJsonObject) Text("Review execution ${failure.asJsonObject.get("attempt_count") ?: "?"}: ${failure.asJsonObject.get("error") ?: "failed"}", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            run.resultMetadata.objectAt("deployment_pipeline")?.let { pipeline ->
+                Text("Deployment pipeline: $pipeline")
+            }
+            run.resultMetadata.objectAt("validation")?.let { validation -> Text("Validation: $validation") }
+            if (run.resultMetadata.size() > 0) {
+                TextButton(onClick = { detailsOpen = !detailsOpen }) { Text(if (detailsOpen) "Hide full execution details" else "Show full execution details") }
+                if (detailsOpen) Text(run.resultMetadata.toString(), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -764,6 +834,21 @@ private fun AgentEventRow(event: AgentEvent) {
                     formatAgentTimestamp(event.createdAt),
                 style = MaterialTheme.typography.labelSmall
             )
+            if (event.payload.size() > 0) Text("Details: ${event.payload}", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun AgentDeploymentRecoveryCard(recovery: AgentDeploymentRecovery) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text("Deployment recovery", style = MaterialTheme.typography.titleMedium)
+            Text("GitHub sync: ${recovery.githubSyncStatus} · Retryable: ${recovery.retryable}")
+            Text("Production deployed: ${recovery.productionDeployed} · Run: ${recovery.deploymentRunId}")
+            recovery.candidateCommit?.let { Text("Candidate: $it") }
+            recovery.blockerCode?.let { Text("Blocker: $it") }
+            recovery.lastError?.let { Text("Recovery error: $it", color = MaterialTheme.colorScheme.error) }
         }
     }
 }
@@ -899,10 +984,19 @@ private fun CreateAgentCardDialog(
 @Composable
 private fun AgentActionDialog(
     action: String,
+    card: AgentCardDetail,
     onDismiss: () -> Unit,
-    onConfirm: (String?) -> Unit
+    onConfirm: (String?, List<Int>?) -> Unit
 ) {
     var notes by rememberSaveable(action) { mutableStateOf("") }
+    val selected = androidx.compose.runtime.remember(action, card.latestRun?.id) { mutableStateMapOf<Int, Boolean>() }
+    val review = card.runs.firstOrNull { it.id == card.latestRun?.id }?.let { it.independentReview ?: it.resultMetadata.objectAt("independent_review") }
+    val findings = review?.get("findings")?.takeIf { it.isJsonArray }?.asJsonArray
+    val indexes = (0 until (findings?.size() ?: 0)).filter { selected[it] != false }
+    val corrections = action == AgentActions.CONTINUE_CORRECTIONS
+    val needsInstructions = action == AgentActions.RETURN_TO_IMPLEMENTATION
+    val valid = (!needsInstructions || notes.isNotBlank()) && (!corrections || indexes.isNotEmpty() &&
+        (indexes.size == findings?.size() || notes.isNotBlank()))
     val destructive = AgentPresentation.isDestructiveAction(action)
     val actionLabel = AgentPresentation.actionLabel(action)
 
@@ -910,25 +1004,34 @@ private fun AgentActionDialog(
         onDismissRequest = onDismiss,
         title = { Text(actionLabel) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (destructive) {
+                    text = if (needsInstructions) "Describe the fix required. A fresh deployment approval will be needed."
+                    else if (action == AgentActions.RETRY_REVIEW) "Retry the frozen review candidate. Deployment still requires independent and human approval."
+                    else if (corrections) "Select findings to correct. Explain any exclusions in notes."
+                    else if (destructive) {
                         "This action changes the card lifecycle. Confirm that you want to continue."
                     } else {
                         "Review the card details before confirming this action."
                     }
                 )
+                if (corrections && findings != null) findings.forEachIndexed { index, raw ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = selected[index] != false, onCheckedChange = { selected[index] = it })
+                        Text("${index + 1}. ${if (raw.isJsonObject) raw.asJsonObject.stringAt("issue") ?: raw.asJsonObject.stringAt("description") ?: "Finding" else "Finding"}")
+                    }
+                }
                 OutlinedTextField(
                     value = notes,
-                    onValueChange = { notes = it.take(2_000) },
-                    label = { Text("Notes (optional)") },
+                    onValueChange = { notes = it.take(if (needsInstructions) 20_000 else 2_000) },
+                    label = { Text(if (needsInstructions) "Correction instructions" else "Notes") },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(notes.takeIf { it.isNotBlank() }) }) {
+            Button(onClick = { onConfirm(notes.takeIf { it.isNotBlank() }, if (corrections) indexes else null) }, enabled = valid) {
                 Text("Confirm")
             }
         },

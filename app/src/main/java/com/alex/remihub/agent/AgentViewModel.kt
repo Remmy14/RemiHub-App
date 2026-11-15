@@ -18,6 +18,9 @@ data class AgentUiState(
     val includeClosed: Boolean = false,
     val isLoadingCards: Boolean = false,
     val isLoadingCard: Boolean = false,
+    val requestedCardId: String? = null,
+    val cardsStale: Boolean = false,
+    val cardStale: Boolean = false,
     val actionInProgress: String? = null,
     val errorMessage: String? = null
 )
@@ -59,6 +62,7 @@ class AgentViewModel : ViewModel() {
 
     fun selectCard(cardId: String) {
         selectedCardId = cardId
+        _uiState.value = _uiState.value.copy(requestedCardId = cardId)
         viewModelScope.launch {
             loadCardInternal(cardId, silent = false)
         }
@@ -66,7 +70,7 @@ class AgentViewModel : ViewModel() {
 
     fun clearSelection() {
         selectedCardId = null
-        _uiState.value = _uiState.value.copy(selectedCard = null, errorMessage = null)
+        _uiState.value = _uiState.value.copy(selectedCard = null, requestedCardId = null, cardStale = false, errorMessage = null)
     }
 
     fun clearError() {
@@ -98,6 +102,10 @@ class AgentViewModel : ViewModel() {
 
     fun sendFollowUp(content: String) {
         val card = _uiState.value.selectedCard ?: return
+        if (!_uiState.value.canActOnCard()) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Refresh the card before sending a follow-up.")
+            return
+        }
         val cleanContent = content.trim()
         if (cleanContent.isBlank()) {
             _uiState.value = _uiState.value.copy(errorMessage = "Follow-up text is required.")
@@ -111,7 +119,7 @@ class AgentViewModel : ViewModel() {
         }
 
         viewModelScope.launch {
-            mutate(action = AgentActions.ADD_FOLLOW_UP) {
+            mutate(action = AgentActions.ADD_FOLLOW_UP, cardId = card.id) {
                 repository.addFollowUp(
                     cardId = card.id,
                     request = AgentMessageCreateRequest(
@@ -123,24 +131,33 @@ class AgentViewModel : ViewModel() {
         }
     }
 
-    fun performAction(action: String, notes: String?) {
+    fun performAction(action: String, notes: String?, findingIndexes: List<Int>? = null) {
         val card = _uiState.value.selectedCard ?: return
+        if (!_uiState.value.canActOnCard()) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Refresh the card before taking another action.")
+            return
+        }
         if (action !in card.allowedActions) {
             _uiState.value = _uiState.value.copy(
                 errorMessage = "That action is no longer available. Refresh the card and try again."
             )
             return
         }
+        if (action == AgentActions.RETURN_TO_IMPLEMENTATION && notes.isNullOrBlank()) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Correction instructions are required.")
+            return
+        }
 
         viewModelScope.launch {
-            mutate(action = action) {
-                repository.performAction(card.id, action, notes)
+            mutate(action = action, cardId = card.id) {
+                repository.performAction(card, action, notes, findingIndexes)
             }
         }
     }
 
     private suspend fun mutate(
         action: String,
+        cardId: String? = null,
         operation: suspend () -> AgentCardDetail
     ) {
         _uiState.value = _uiState.value.copy(
@@ -150,12 +167,17 @@ class AgentViewModel : ViewModel() {
         try {
             val updatedCard = operation()
             selectedCardId = updatedCard.id
-            _uiState.value = _uiState.value.copy(selectedCard = updatedCard)
+            _uiState.value = _uiState.value.copy(selectedCard = updatedCard, cardStale = false)
             refreshCardsInternal(silent = true)
         } catch (throwable: Throwable) {
+            val failedCardId = cardId?.takeIf { it == selectedCardId }
             _uiState.value = _uiState.value.copy(
-                errorMessage = repository.userMessage(throwable)
+                errorMessage = repository.userMessage(throwable),
+                cardStale = failedCardId != null || _uiState.value.cardStale
             )
+            // A rejected action may have raced a newer review candidate or deployment run.
+            // Keep controls disabled until the server supplies fresh allowed actions and IDs.
+            failedCardId?.let { loadCardInternal(it, silent = true) }
         } finally {
             _uiState.value = _uiState.value.copy(actionInProgress = null)
         }
@@ -170,8 +192,9 @@ class AgentViewModel : ViewModel() {
         }
         try {
             val cards = repository.listCards(_uiState.value.includeClosed)
-            _uiState.value = _uiState.value.copy(cards = cards)
+            _uiState.value = _uiState.value.copy(cards = cards, cardsStale = false)
         } catch (throwable: Throwable) {
+            _uiState.value = _uiState.value.copy(cardsStale = true)
             if (!silent) {
                 _uiState.value = _uiState.value.copy(
                     errorMessage = repository.userMessage(throwable)
@@ -194,10 +217,13 @@ class AgentViewModel : ViewModel() {
         try {
             val card = repository.getCard(cardId)
             if (selectedCardId == cardId) {
-                _uiState.value = _uiState.value.copy(selectedCard = card)
+                _uiState.value = _uiState.value.copy(selectedCard = card, cardStale = false)
             }
         } catch (throwable: Throwable) {
-            if (!silent) {
+            if (selectedCardId == cardId) {
+                _uiState.value = _uiState.value.copy(cardStale = true)
+            }
+            if (!silent && selectedCardId == cardId) {
                 _uiState.value = _uiState.value.copy(
                     errorMessage = repository.userMessage(throwable)
                 )
