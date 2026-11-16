@@ -1,0 +1,178 @@
+package com.alex.remihub.adventures
+
+import com.google.gson.Gson
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import retrofit2.Retrofit
+import retrofit2.HttpException
+import retrofit2.converter.gson.GsonConverterFactory
+
+class AdventuresContractTest {
+    @Test fun dateOnlyDurationsAllowSameDayAndRejectPartialOrReversedDates() {
+        assertEquals(3L to 4L, tripDuration("2026-11-20", "2026-11-23"))
+        assertEquals(0L to 1L, tripDuration("2026-11-20", "2026-11-20"))
+        assertNull(tripDuration("2026-11-23", "2026-11-20"))
+        assertFalse(validTripDates("2026-11-20", null))
+        assertFalse(validTripDates("2026-11-20T00:00:00Z", "2026-11-21"))
+        assertTrue(validTripDates(null, null))
+    }
+
+    @Test fun monthGridStartsOnMondayAndHandlesLeapYears() {
+        val grid = monthGrid(YearMonth.of(2028, 2))
+        assertEquals(LocalDate.of(2028, 2, 1), grid[1])
+        assertEquals(LocalDate.of(2028, 2, 29), grid.last())
+    }
+
+    @Test fun patchDistinguishesOmittedFromExplicitNullAndPreservesWireNames() {
+        val body = patch("arrival_date" to null, "intent" to "Booked", "water_hookup" to false)
+        assertTrue(body.get("arrival_date").isJsonNull)
+        assertFalse(body.has("departure_date"))
+        assertEquals("Booked", body.get("intent").asString)
+        assertFalse(body.get("water_hookup").asBoolean)
+    }
+
+    @Test fun nullableRatingRemainsAbsentRatherThanZero() {
+        val rating = Gson().fromJson("{\"overall\":null,\"facilities\":5,\"would_return\":\"undecided\"}", Rating::class.java)
+        assertNull(rating.overall)
+        assertEquals(5, rating.facilities)
+        assertEquals("undecided", rating.wouldReturn)
+    }
+
+    @Test fun switchingTripsClearsPrivateDataAndRejectsLatePhotoResults() {
+        val photo = Photo("photo-a", "trip-a", "camp.jpg", "image/jpeg", 100, null,
+            false, 0, "", "", false, "/thumb", "/original")
+        val first = AdventuresUiState(detailId = "trip-a", trip = Trip(id = "trip-a"),
+            photos = listOf(photo), photosTotal = 1, activities = listOf(Activity(id = "activity-a")),
+            checklist = Checklist(true, emptyList(), 0, 0, 0),
+            memories = listOf(Memory(id = "memory-a")), journal = Journal(notes = "Private journal"))
+
+        val second = first.selectTrip("trip-b")
+        assertNull(second.trip)
+        assertTrue(second.photos.isEmpty())
+        assertEquals(0, second.photosTotal)
+        assertTrue(second.activities.isEmpty())
+        assertNull(second.checklist)
+        assertTrue(second.memories.isEmpty())
+        assertNull(second.journal)
+
+        val afterLateResult = second.ifTrip("trip-a") { it.copy(photos = listOf(photo)) }
+        assertEquals(second, afterLateResult)
+        val afterPhotoFailure = afterLateResult.ifTrip("trip-b") {
+            it.copy(photoError = "Photo service unavailable")
+        }
+        assertTrue(afterPhotoFailure.photos.isEmpty())
+        assertEquals("Photo service unavailable", afterPhotoFailure.photoError)
+    }
+
+    @Test fun dashboardLetsBackendChooseYearAcrossDeviceTimezoneBoundary() = runBlocking {
+        val instant = Instant.parse("2027-01-01T02:00:00Z")
+        assertEquals(2027, instant.atZone(ZoneId.of("UTC")).year)
+        assertEquals(2026, instant.atZone(ZoneId.of("America/Los_Angeles")).year)
+        var requestedYear: String? = "unexpected"
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requestedYear = chain.request().url.queryParameter("year")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(("""{"success":true,"data":{"next_trip":null,"active":[],"upcoming":[],"summary":{
+                    "year":2026,"total_planned":0,"upcoming":0,"active":0,"completed":0,"planned_nights":0,
+                    "completed_nights":0,"distinct_visited_campgrounds":0}}}""").toResponseBody()).build()
+        }.build()
+        val service = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
+            .addConverterFactory(GsonConverterFactory.create()).build().create(AdventuresService::class.java)
+        assertEquals(2026, service.dashboard().data.summary.year)
+        assertNull(requestedYear)
+    }
+
+    @Test fun oldTripPageCannotAppendToNewFilterOrChangedOffset() {
+        val page = Page(listOf(Trip(id = "old-trip")), 2, 50, 1)
+        val current = AdventuresUiState(tripKind = "historical", trips = listOf(Trip(id = "new-trip")))
+        assertEquals(current, current.appendTrips("upcoming", 1, page))
+        assertEquals(current, current.appendTrips("historical", 0, page))
+        assertEquals(2, current.appendTrips("historical", 1, page).trips.size)
+    }
+
+    @Test fun oldVisitPageCannotReplaceAnotherCampgroundsVisits() {
+        val old = CampgroundVisits(Page(listOf(Visit(Trip(id = "old"), null)), 2, 50, 0), null, 0)
+        val next = CampgroundVisits(Page(listOf(Visit(Trip(id = "later"), null)), 2, 50, 1), null, 0)
+        val current = AdventuresUiState(campground = Campground(id = "new"), visits = old)
+        assertEquals(current, current.appendVisits("old", old, next))
+        assertEquals(2, current.appendVisits("new", old, next).visits?.visits?.items?.size)
+    }
+
+    @Test fun offPageCampgroundStaysSelectedUntilExplicitlyCleared() {
+        val trip = Trip(id = "trip", campgroundId = "camp-75", campgroundName = "Faraway Pines")
+        val choices = campgroundChoices(listOf(Campground(id = "camp-1", name = "Nearby")), trip)
+        assertEquals("Faraway Pines · camp-75", choices[requireNotNull(trip.campgroundId)])
+        assertTrue(choices.containsKey("camp-75"))
+    }
+
+    @Test fun calendarDatePrefillsValidEditableTripDates() {
+        val date = LocalDate.of(2027, 5, 14)
+        val dates = initialTripDates(null, date)
+        assertEquals("2027-05-14" to "2027-05-14", dates)
+        assertTrue(validTripDates(dates.first, dates.second))
+        assertEquals("2027-06-01" to "2027-06-03",
+            initialTripDates(Trip(arrivalDate = "2027-06-01", departureDate = "2027-06-03"), date))
+    }
+
+    @Test fun returningToSameMonthRejectsSupersededCalendarResponse() {
+        val month = YearMonth.of(2027, 5)
+        val current = AdventuresUiState(section = 1, month = month)
+        val old = listOf(CalendarEntry("old", "Old trip", "2027-05-01", "2027-05-02",
+            "Planned", "Planned", null, null, null))
+        val fresh = listOf(CalendarEntry("new", "New trip", "2027-05-14", "2027-05-15",
+            "Planned", "Planned", null, null, null))
+        assertEquals(current, current.applyCalendar(month, requestedGeneration = 1, currentGeneration = 3, entries = old))
+        assertEquals(fresh, current.applyCalendar(month, requestedGeneration = 3, currentGeneration = 3, entries = fresh).calendar)
+    }
+
+    @Test fun fastApiValidationArrayShowsFieldsWithoutEchoingInput() {
+        val body = """{"detail":[{"loc":["body","title"],"msg":"String should have at most 200 characters","input":"private trip name"},
+            {"loc":["body","arrival_date"],"msg":"Invalid date","input":"secret"}]}"""
+        val message = adventuresErrorDetail(body)
+        assertEquals("title: String should have at most 200 characters; arrival_date: Invalid date", message)
+        assertFalse(requireNotNull(message).contains("private trip name"))
+        val service = Retrofit.Builder().baseUrl("https://example.invalid/").build()
+            .create(AdventuresService::class.java)
+        val error = HttpException(retrofit2.Response.error<Any>(422, body.toResponseBody()))
+        assertEquals(message, AdventuresRepository(service).message(error))
+        assertEquals("Campground is in use", adventuresErrorDetail("{\"detail\":\"Campground is in use\"}"))
+    }
+
+    @Test fun olderMemoryReadCannotRestoreRatingAfterMutationRefresh() {
+        val pendingRead = TripReadToken("trip-a", contextGeneration = 1,
+            resource = TripRead.MEMORIES, resourceGeneration = 4)
+        val refreshedRead = TripReadToken("trip-a", contextGeneration = 1,
+            resource = TripRead.MEMORIES, resourceGeneration = 6)
+        val beforeRefresh = AdventuresUiState(detailId = "trip-a", rating = Rating(overall = 2))
+        val afterFreshResponse = beforeRefresh.ifCurrentTripRead(refreshedRead, currentContextGeneration = 1,
+            currentResourceGeneration = 6) { it.copy(rating = Rating(overall = 5)) }
+        assertEquals(5, afterFreshResponse.rating?.overall)
+        val afterLateResponse = afterFreshResponse.ifCurrentTripRead(pendingRead, currentContextGeneration = 1,
+            currentResourceGeneration = 6) { it.copy(rating = Rating(overall = 2)) }
+        assertEquals(afterFreshResponse, afterLateResponse)
+        val afterLateFailure = afterLateResponse.ifCurrentTripRead(pendingRead, currentContextGeneration = 1,
+            currentResourceGeneration = 6) { it.copy(error = "Old request failed", loading = false) }
+        assertEquals(afterFreshResponse, afterLateFailure)
+    }
+
+    @Test fun overlappingTripResourcesAreGuardedIndependently() {
+        val oldPhotoRead = TripReadToken("trip-a", 2, TripRead.PHOTOS, 3)
+        val currentChecklistRead = TripReadToken("trip-a", 2, TripRead.CHECKLIST, 5)
+        val state = AdventuresUiState(detailId = "trip-a", loading = true)
+        val withChecklist = state.ifCurrentTripRead(currentChecklistRead, 2, 5) { it.copy(loading = false) }
+        assertFalse(withChecklist.loading)
+        val afterOldPhotoFailure = withChecklist.ifCurrentTripRead(oldPhotoRead, 2, 4) {
+            it.copy(photoError = "Old photo request failed")
+        }
+        assertEquals(withChecklist, afterOldPhotoFailure)
+    }
+}

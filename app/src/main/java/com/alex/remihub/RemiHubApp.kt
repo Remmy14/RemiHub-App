@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 // Submodule imports
 import com.alex.remihub.agent.AgentAccessPolicy
 import com.alex.remihub.agent.AgentScreen
+import com.alex.remihub.adventures.AdventuresScreen
 import com.alex.remihub.poolmonitor.SwimmingPoolScreen
 import com.alex.remihub.race.RaceDayApp
 import com.alex.remihub.plex.PlexDownloaderScreen
@@ -161,7 +162,8 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
         ModuleConfig(Screen.Fitness.route, "Fitness", R.drawable.fitness_icon, 13),
         ModuleConfig(Screen.Vehicles.route, "Vehicles", R.drawable.vehicles_icon, 14),
         ModuleConfig(Screen.Mead.route, "Mead", R.drawable.mead_icon, 15),
-        ModuleConfig(Screen.BlueJackets.route, "Blue Jackets", R.drawable.blue_jackets_icon, 17)
+        ModuleConfig(Screen.BlueJackets.route, "Blue Jackets", R.drawable.blue_jackets_icon, 17),
+        ModuleConfig(Screen.Adventures.route, "Adventures", R.drawable.adventures_icon, 18)
     )
 
     if (includeAgent) {
@@ -328,6 +330,7 @@ fun RemiHubApp(
         }
         composable(Screen.Mead.route) { MeadScreen() }
         composable(Screen.BlueJackets.route) { BlueJacketsScreen() }
+        composable(Screen.Adventures.route) { AdventuresScreen(onBack = { navController.popBackStack() }) }
         if (isAdmin) {
             composable(Screen.Agent.route) { AgentScreen() }
         }

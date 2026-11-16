@@ -17,6 +17,7 @@ class DefaultRemiHubModulesTest {
         val mead = modules.firstOrNull { it.route == Screen.Mead.route }
         val vehicles = modules.firstOrNull { it.route == Screen.Vehicles.route }
         val blueJackets = modules.firstOrNull { it.route == Screen.BlueJackets.route }
+        val adventures = modules.firstOrNull { it.route == Screen.Adventures.route }
 
         assertNotNull(finance)
         assertNotNull(kidsInvesting)
@@ -25,6 +26,8 @@ class DefaultRemiHubModulesTest {
         assertNotNull(mead)
         assertNotNull(vehicles)
         assertNotNull(blueJackets)
+        assertNotNull(adventures)
+        assertEquals(R.drawable.adventures_icon, adventures!!.imageRes)
         assertEquals(R.drawable.blue_jackets_icon, blueJackets!!.imageRes)
         assertEquals("Finance", finance!!.title)
         assertEquals(9, finance.defaultOrder)
