@@ -6,7 +6,7 @@ import okhttp3.RequestBody
 import retrofit2.http.*
 
 interface AdventuresService {
-    @GET("adventures/dashboard") suspend fun dashboard(@Query("year") year: Int? = null, @Query("upcoming_limit") limit: Int = 20): Envelope<Dashboard>
+    @GET("adventures/dashboard") suspend fun dashboard(@Query("year") year: Int, @Query("upcoming_limit") limit: Int = 20): Envelope<Dashboard>
     @GET("adventures/calendar") suspend fun calendar(@Query("month") month: String): Envelope<List<CalendarEntry>>
     @GET("adventures/campgrounds") suspend fun campgrounds(@Query("limit") limit: Int = 50, @Query("offset") offset: Int = 0): Envelope<Page<Campground>>
     @POST("adventures/campgrounds") suspend fun createCampground(@Body body: JsonObject): Envelope<Campground>

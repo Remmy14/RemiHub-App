@@ -12,10 +12,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.YearMonth
+import java.time.Clock
+import java.time.ZoneId
+
+private val adventuresZone = ZoneId.of("America/New_York")
+internal fun adventuresCurrentMonth(clock: Clock = Clock.systemUTC()): YearMonth =
+    YearMonth.now(clock.withZone(adventuresZone))
+internal fun adventuresCurrentYear(clock: Clock = Clock.systemUTC()): Int = adventuresCurrentMonth(clock).year
+internal fun dashboardYear(selectedYear: Int?, clock: Clock = Clock.systemUTC()): Int =
+    selectedYear ?: adventuresCurrentYear(clock)
 
 data class AdventuresUiState(
     val section: Int = 0, val detailId: String? = null, val detailTab: Int = 0,
-    val dashboard: Dashboard? = null, val month: YearMonth = YearMonth.now(),
+    val dashboard: Dashboard? = null, val month: YearMonth = adventuresCurrentMonth(),
+    val selectedDashboardYear: Int? = null,
     val calendar: List<CalendarEntry> = emptyList(), val tripKind: String = "upcoming",
     val trips: List<Trip> = emptyList(), val tripsTotal: Int = 0,
     val campgrounds: List<Campground> = emptyList(), val campgroundsTotal: Int = 0,
@@ -154,14 +164,21 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
         state.update { it.copy(month = it.month.plusMonths(delta)) }
         refresh()
     }
-    fun today() { state.update { it.copy(month = YearMonth.now()) }; refresh() }
+    fun today() { state.update { it.copy(month = adventuresCurrentMonth()) }; refresh() }
+    fun setDashboardYear(year: Int?) {
+        if (year != null && year !in 1..9998) return
+        state.update { it.copy(selectedDashboardYear = year, dashboard = null) }
+        refresh()
+    }
     fun setTripKind(kind: String) { tripsGeneration++; state.update { it.copy(tripKind = kind, trips = emptyList(), tripsTotal = 0, loadingMore = false) }; refresh() }
     fun clearMessage() { state.update { it.copy(notice = null, error = null, photoError = null) } }
 
     fun refresh() {
         when (state.value.section) {
-            0 -> { val generation = ++dashboardGeneration; load({ dashboardGeneration == generation && state.value.section == 0 }) {
-                val dashboard = repo.dashboard()
+            0 -> { val generation = ++dashboardGeneration; val year = dashboardYear(state.value.selectedDashboardYear)
+                state.update { if (it.dashboard?.summary?.year != year) it.copy(dashboard = null) else it }
+                load({ dashboardGeneration == generation && state.value.section == 0 }) {
+                val dashboard = repo.dashboard(year)
                 state.update { if (dashboardGeneration == generation && it.section == 0) it.copy(dashboard = dashboard) else it }
             } }
             1 -> { val month = state.value.month; val generation = ++calendarGeneration

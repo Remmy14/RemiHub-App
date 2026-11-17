@@ -194,7 +194,14 @@ internal fun tripDateLabel(arrival: String?, departure: String?): String {
 @Composable
 private fun DashboardScreen(state: AdventuresUiState, model: AdventuresViewModel, onAdd: () -> Unit) {
     val data = state.dashboard
+    val year = dashboardYear(state.selectedDashboardYear)
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { model.setDashboardYear(year - 1) }, enabled = year > 1) { Text("‹") }
+            Text("$year camping", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = { model.setDashboardYear(null) }, enabled = state.selectedDashboardYear != null) { Text("Current") }
+            TextButton(onClick = { model.setDashboardYear(year + 1) }, enabled = year < 9998) { Text("›") }
+        } }
         if (data == null) {
             if (state.error == null) item { EmptyState("Your next adventure starts here", "Plan a camping trip to see your countdown and calendar.", onAdd) }
         } else {
@@ -220,7 +227,6 @@ private fun DashboardScreen(state: AdventuresUiState, model: AdventuresViewModel
                     }
                 }
             }
-            item { Text("${data.summary.year} camping", style = MaterialTheme.typography.titleLarge) }
             item {
                 val s = data.summary
                 Text("${s.totalPlanned} planned  ·  ${s.upcoming} upcoming  ·  ${s.completed} completed\n" +

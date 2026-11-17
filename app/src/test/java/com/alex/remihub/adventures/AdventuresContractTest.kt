@@ -7,6 +7,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.Instant
 import java.time.ZoneId
+import java.time.Clock
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -73,22 +74,61 @@ class AdventuresContractTest {
         assertEquals("Photo service unavailable", afterPhotoFailure.photoError)
     }
 
-    @Test fun dashboardLetsBackendChooseYearAcrossDeviceTimezoneBoundary() = runBlocking {
-        val instant = Instant.parse("2027-01-01T02:00:00Z")
-        assertEquals(2027, instant.atZone(ZoneId.of("UTC")).year)
-        assertEquals(2026, instant.atZone(ZoneId.of("America/Los_Angeles")).year)
-        var requestedYear: String? = "unexpected"
+    @Test fun dashboardSendsRequiredYearAndParsesNullableFields() = runBlocking {
+        val requestedYears = mutableListOf<String?>()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
-            requestedYear = chain.request().url.queryParameter("year")
+            requestedYears += chain.request().url.queryParameter("year")
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
-                .message("OK").body(("""{"success":true,"data":{"next_trip":null,"active":[],"upcoming":[],"summary":{
+                .message("OK").body(("""{"success":true,"data":{"next_trip":null,"active":[],"upcoming":[{
+                    "id":"trip-1","title":"Winter trip","arrival_date":null,"departure_date":null,
+                    "days_until_arrival":null,"trip_day":null,"cover_photo_id":null}],"summary":{
                     "year":2026,"total_planned":0,"upcoming":0,"active":0,"completed":0,"planned_nights":0,
                     "completed_nights":0,"distinct_visited_campgrounds":0}}}""").toResponseBody()).build()
         }.build()
         val service = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
             .addConverterFactory(GsonConverterFactory.create()).build().create(AdventuresService::class.java)
-        assertEquals(2026, service.dashboard().data.summary.year)
-        assertNull(requestedYear)
+        val repository = AdventuresRepository(service)
+        val beforeNewYear = Clock.fixed(Instant.parse("2027-01-01T04:59:59Z"), ZoneId.of("UTC"))
+        val dashboard = repository.dashboard(dashboardYear(null, beforeNewYear))
+        assertEquals(2026, dashboard.summary.year)
+        assertNull(dashboard.nextTrip)
+        assertNull(dashboard.upcoming.single().arrivalDate)
+        assertNull(dashboard.upcoming.single().daysUntilArrival)
+        assertNull(dashboard.upcoming.single().coverPhotoId)
+        repository.dashboard(dashboardYear(2031, beforeNewYear))
+        assertEquals(listOf("2026", "2031"), requestedYears)
+    }
+
+    @Test fun defaultYearUsesNewYorkDateAcrossNewYear() {
+        val before = Clock.fixed(Instant.parse("2027-01-01T04:59:59Z"), ZoneId.of("UTC"))
+        val after = Clock.fixed(Instant.parse("2027-01-01T05:00:00Z"), ZoneId.of("UTC"))
+        assertEquals(2026, adventuresCurrentYear(before))
+        assertEquals(YearMonth.of(2026, 12), adventuresCurrentMonth(before))
+        assertEquals(2027, adventuresCurrentYear(after))
+        assertEquals(YearMonth.of(2027, 1), adventuresCurrentMonth(after))
+        assertEquals(2028, adventuresCurrentYear(Clock.fixed(Instant.parse("2028-06-01T12:00:00Z"), ZoneId.of("UTC"))))
+        assertEquals(2031, dashboardYear(2031, before))
+        assertEquals(2027, dashboardYear(null, after))
+    }
+
+    @Test fun calendarAndTripQueriesKeepTheirExistingParameters() = runBlocking {
+        val requests = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests += chain.request().url.toString()
+            val body = if (chain.request().url.encodedPath.endsWith("/calendar"))
+                """{"success":true,"data":[]}"""
+            else """{"success":true,"data":{"items":[],"total":0,"limit":50,"offset":0}}"""
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(body.toResponseBody()).build()
+        }.build()
+        val service = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
+            .addConverterFactory(GsonConverterFactory.create()).build().create(AdventuresService::class.java)
+        val repository = AdventuresRepository(service)
+        assertTrue(repository.calendar(YearMonth.of(2027, 1)).isEmpty())
+        assertTrue(repository.trips("historical", offset = 50).items.isEmpty())
+        assertTrue(requests[0].contains("month=2027-01"))
+        assertTrue(requests[1].contains("kind=historical"))
+        assertTrue(requests[1].contains("offset=50"))
     }
 
     @Test fun oldTripPageCannotAppendToNewFilterOrChangedOffset() {
@@ -145,6 +185,12 @@ class AdventuresContractTest {
         val error = HttpException(retrofit2.Response.error<Any>(422, body.toResponseBody()))
         assertEquals(message, AdventuresRepository(service).message(error))
         assertEquals("Campground is in use", adventuresErrorDetail("{\"detail\":\"Campground is in use\"}"))
+        val missingYear = """{"detail":[{"loc":["query","year"],"msg":"Field required"}]}"""
+        val yearError = HttpException(retrofit2.Response.error<Any>(422, missingYear.toResponseBody()))
+        assertEquals("year: Field required", AdventuresRepository(service).message(yearError))
+        val invalidYear = """{"detail":[{"loc":["query","year"],"msg":"Input should be less than or equal to 9998"}]}"""
+        val invalidError = HttpException(retrofit2.Response.error<Any>(422, invalidYear.toResponseBody()))
+        assertEquals("year: Input should be less than or equal to 9998", AdventuresRepository(service).message(invalidError))
     }
 
     @Test fun olderMemoryReadCannotRestoreRatingAfterMutationRefresh() {
