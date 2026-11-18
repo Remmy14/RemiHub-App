@@ -75,6 +75,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 import android.content.pm.PackageInfo
@@ -189,6 +190,7 @@ fun RemiHubApp(
     }
     var fitnessRefreshToken by remember { mutableStateOf(0) }
     var financeRefreshToken by remember { mutableStateOf(0) }
+    var autographHelmetId by rememberSaveable(authenticatedUser.id) { mutableStateOf<String?>(null) }
     val manualAccountsViewModel = if (isAdmin) viewModel<ManualAccountsViewModel>() else null
     LaunchedEffect(initialFitnessTab) {
         if (initialFitnessTab == NotificationRouting.FitnessWeightTab) {
@@ -211,7 +213,9 @@ fun RemiHubApp(
         composable(Screen.FieldWatch.route) { FieldWatchScreen() }
         composable(Screen.AutoLogin.route) { AutoLoginScreen() }
         composable(Screen.SpeedTest.route) { SpeedTestScreen() }
-        composable(Screen.Autographs.route) { AddAutographScreen() }
+        composable(Screen.Autographs.route) {
+            AddAutographScreen(initialHelmetId = autographHelmetId, onHelmetSelected = { autographHelmetId = it })
+        }
         composable(Screen.Weather.route) { WeatherScreen() }
         composable(Screen.Finance.route) {
             FinanceScreen(
