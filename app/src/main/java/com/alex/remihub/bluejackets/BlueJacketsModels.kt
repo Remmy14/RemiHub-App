@@ -124,6 +124,15 @@ fun attendedOpponentGames(games: Collection<JacketsGame>, opponent: String, view
         .sortedWith(compareBy<JacketsGame> { it.gameDate }.thenBy { it.startTimeUtc }.thenBy { it.id })
         .toList()
 
+fun attendedSeasonGames(games: Collection<JacketsGame>, season: Int, view: JacketsView): List<JacketsGame> =
+    games.asSequence()
+        .filter { it.season == season && it.attendanceStatus == "attended" }
+        .filter { view == JacketsView.Combined || it.gameType == (if (view == JacketsView.Regular) 2 else 3) }
+        .distinctBy { it.id }
+        .sortedWith(compareByDescending<JacketsGame> { it.gameDate }
+            .thenByDescending { it.startTimeUtc }.thenByDescending { it.id })
+        .toList()
+
 fun finalizedGameStats(stats: JacketsGameStats?): JacketsGameStats? = stats?.takeIf {
     it.fetchedAt != null && (it.result == "W" || it.result == "L" || it.result == "OTL")
 }
@@ -157,11 +166,13 @@ fun filterGames(
     opponent: String,
     fromDate: String,
     toDate: String,
-    attendance: String?
+    attendance: String?,
+    showOnlyAttended: Boolean = false
 ): List<JacketsGame> = games.filter { game ->
     (view == JacketsView.Combined || game.gameType == (if (view == JacketsView.Regular) 2 else 3)) &&
         (opponent.isBlank() || game.opponent.contains(opponent.trim(), ignoreCase = true)) &&
         (fromDate.isBlank() || game.gameDate >= fromDate.trim()) &&
         (toDate.isBlank() || game.gameDate <= toDate.trim()) &&
-        (attendance == null || (game.attendanceStatus ?: "none") == attendance)
+        (attendance == null || (game.attendanceStatus ?: "none") == attendance) &&
+        (!showOnlyAttended || game.attendanceStatus == "attended")
 }

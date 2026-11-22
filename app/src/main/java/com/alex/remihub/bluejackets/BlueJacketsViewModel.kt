@@ -2,11 +2,13 @@ package com.alex.remihub.bluejackets
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 data class JacketsUiState(
     val season: Int = seasonId(currentSeasonStartYear()),
@@ -19,6 +21,8 @@ data class JacketsUiState(
     val selectedOpponent: String? = null,
     val attendedBySeason: Map<Int, List<JacketsGame>> = emptyMap(),
     val loadedAttendedSeasons: Set<Int> = emptySet(),
+    val loadingAttendedSeasons: Set<Int> = emptySet(),
+    val seasonGameErrors: Map<Int, String> = emptyMap(),
     val statsByGame: Map<Long, JacketsGameStats> = emptyMap(),
     val opponentLoading: Boolean = false,
     val opponentError: String? = null,
@@ -49,6 +53,9 @@ class BlueJacketsViewModel(
     val uiState: StateFlow<JacketsUiState> = _uiState.asStateFlow()
     val seasonIds: List<Int> = (2021..lastSeasonYear).map(::seasonId).reversed()
     private var opponentLoadGeneration = 0L
+    private val seasonLoadLocks = mutableMapOf<Int, Mutex>()
+    private val loadingStats = mutableMapOf<Long, CompletableDeferred<JacketsGameStats?>>()
+    private val failedStats = mutableSetOf<Long>()
 
     init { refresh() }
 
@@ -67,6 +74,88 @@ class BlueJacketsViewModel(
 
     fun retryOpponent() = loadOpponentSeasons()
 
+    fun loadSeasonGames(season: Int) {
+        if (season !in seasonIds || season in _uiState.value.loadedAttendedSeasons ||
+            season in _uiState.value.loadingAttendedSeasons) return
+        val generation = opponentLoadGeneration
+        scope.launch { fetchAttendedSeason(season, generation) }
+    }
+
+    private suspend fun fetchAttendedSeason(season: Int, generation: Long): Boolean {
+        val lock = seasonLoadLocks.getOrPut(season) { Mutex() }
+        lock.lock()
+        try {
+            if (generation != opponentLoadGeneration) return false
+            if (season in _uiState.value.loadedAttendedSeasons) return true
+            _uiState.value = _uiState.value.copy(
+                loadingAttendedSeasons = _uiState.value.loadingAttendedSeasons + season,
+                seasonGameErrors = _uiState.value.seasonGameErrors - season
+            )
+            return try {
+                val games = repository.attendedGames(season)
+                    .filter { it.season == season && (it.gameType == 2 || it.gameType == 3) }
+                    .distinctBy { it.id }
+                if (generation != opponentLoadGeneration) return false
+                val previous = _uiState.value
+                val attendedIds = games.map { it.id }.toSet()
+                val evictedIds = previous.attendedBySeason[season].orEmpty().map { it.id }
+                    .toSet() - attendedIds
+                val selectedWasRemoved = previous.selectedGame?.let {
+                    it.season == season && it.id !in attendedIds
+                } == true
+                _uiState.value = previous.copy(
+                    attendedBySeason = previous.attendedBySeason + (season to games),
+                    loadedAttendedSeasons = previous.loadedAttendedSeasons + season,
+                    statsByGame = previous.statsByGame - evictedIds,
+                    selectedGame = if (selectedWasRemoved) previous.selectedGame?.copy(
+                        attendanceStatus = null, statsAvailable = false, detailState = null)
+                        else previous.selectedGame,
+                    selectedStats = if (selectedWasRemoved) null else previous.selectedStats
+                )
+                true
+            } catch (error: Exception) {
+                if (generation == opponentLoadGeneration) {
+                    _uiState.value = _uiState.value.copy(seasonGameErrors =
+                        _uiState.value.seasonGameErrors + (season to repository.userMessage(error)))
+                }
+                false
+            } finally {
+                if (generation == opponentLoadGeneration) {
+                    _uiState.value = _uiState.value.copy(
+                        loadingAttendedSeasons = _uiState.value.loadingAttendedSeasons - season)
+                }
+            }
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    fun loadSeasonStats(season: Int) {
+        val games = _uiState.value.attendedBySeason[season].orEmpty()
+        games.filter { it.statsAvailable && it.id !in _uiState.value.statsByGame &&
+            it.id !in failedStats &&
+            loadingStats.putIfAbsent(it.id, CompletableDeferred()) == null }.forEach { game ->
+            val pending = loadingStats.getValue(game.id)
+            scope.launch {
+                try {
+                    val stats = repository.gameStats(game.id)
+                    pending.complete(stats)
+                    if (_uiState.value.attendedBySeason[season]?.any {
+                            it.id == game.id && it.attendanceStatus == "attended" } == true) {
+                        _uiState.value = _uiState.value.copy(
+                            statsByGame = _uiState.value.statsByGame + (game.id to stats))
+                    }
+                } catch (_: Exception) {
+                    // The game remains openable; its detail screen offers a retry.
+                    failedStats.add(game.id)
+                } finally {
+                    if (!pending.isCompleted) pending.complete(null)
+                    loadingStats.remove(game.id)
+                }
+            }
+        }
+    }
+
     private fun loadOpponentSeasons() {
         if (_uiState.value.opponentLoading || _uiState.value.selectedOpponent == null) return
         val missing = seasonIds.filterNot { it in _uiState.value.loadedAttendedSeasons }
@@ -77,27 +166,7 @@ class BlueJacketsViewModel(
             var failed = false
             for (season in missing) {
                 if (generation != opponentLoadGeneration) return@launch
-                try {
-                    val games = repository.attendedGames(season).filter { it.gameType == 2 || it.gameType == 3 }
-                    if (generation != opponentLoadGeneration) return@launch
-                    val previous = _uiState.value
-                    val attendedIds = games.map { it.id }.toSet()
-                    val evictedIds = previous.attendedBySeason[season].orEmpty().map { it.id }
-                        .toSet() - attendedIds
-                    val selectedWasRemoved = previous.selectedGame?.let {
-                        it.season == season && it.id !in attendedIds
-                    } == true
-                    _uiState.value = _uiState.value.copy(
-                        attendedBySeason = _uiState.value.attendedBySeason + (season to games),
-                        loadedAttendedSeasons = _uiState.value.loadedAttendedSeasons + season,
-                        statsByGame = previous.statsByGame - evictedIds,
-                        selectedGame = if (selectedWasRemoved) null else previous.selectedGame,
-                        selectedStats = if (selectedWasRemoved) null else previous.selectedStats
-                    )
-                } catch (_: Exception) {
-                    if (generation != opponentLoadGeneration) return@launch
-                    failed = true
-                }
+                if (!fetchAttendedSeason(season, generation)) failed = true
             }
             if (generation != opponentLoadGeneration) return@launch
             _uiState.value = _uiState.value.copy(
@@ -119,12 +188,14 @@ class BlueJacketsViewModel(
     fun refresh() {
         if (_uiState.value.refreshing || _uiState.value.mutatingGameId != null) return
         opponentLoadGeneration++
+        failedStats.clear()
         scope.launch {
             val initial = _uiState.value.summary == null && _uiState.value.games.isEmpty()
             _uiState.value = _uiState.value.copy(
                 loading = initial, refreshing = true, summaryError = null,
                 scheduleError = null, detailError = null, opponentLoading = false,
-                loadedAttendedSeasons = emptySet()
+                loadedAttendedSeasons = emptySet(), loadingAttendedSeasons = emptySet(),
+                seasonGameErrors = emptyMap()
             )
             reload()
             _uiState.value = _uiState.value.copy(loading = false, refreshing = false)
@@ -218,7 +289,7 @@ class BlueJacketsViewModel(
     private suspend fun loadDetail(gameId: Long) {
         _uiState.value = _uiState.value.copy(loadingDetail = true, detailError = null)
         try {
-            val stats = repository.gameStats(gameId)
+            val stats = loadingStats[gameId]?.await() ?: repository.gameStats(gameId)
             if (_uiState.value.selectedGame?.id == gameId &&
                 _uiState.value.selectedGame?.attendanceStatus == "attended") {
                 _uiState.value = _uiState.value.copy(
@@ -273,6 +344,7 @@ class BlueJacketsViewModel(
     private fun updateLocalAttendance(gameId: Long, status: String?) {
         val season = (_uiState.value.games + _uiState.value.attendedBySeason.values.flatten())
             .firstOrNull { it.id == gameId }?.season
+            ?: _uiState.value.selectedGame?.takeIf { it.id == gameId }?.season
         val updated = _uiState.value.games.map { game ->
             if (game.id == gameId) game.copy(
                 attendanceStatus = status,

@@ -15,22 +15,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -57,6 +63,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -117,7 +124,21 @@ fun BlueJacketsScreen(viewModel: BlueJacketsViewModel = viewModel()) {
     var fromDate by rememberSaveable { mutableStateOf("") }
     var toDate by rememberSaveable { mutableStateOf("") }
     var attendanceFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var showOnlyAttended by rememberSaveable { mutableStateOf(true) }
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
+    var expandedSeasons by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
+    val dashboardListState = rememberLazyListState()
+
+    LaunchedEffect(expandedSeasons, state.loadedAttendedSeasons, state.attendedBySeason, state.refreshing,
+        tab, state.selectedGame == null, state.selectedOpponent == null) {
+        if (!state.refreshing && tab == "Dashboard" &&
+            state.selectedGame == null && state.selectedOpponent == null) expandedSeasons.forEach { season ->
+            if (season !in state.loadedAttendedSeasons &&
+                season !in state.loadingAttendedSeasons &&
+                season !in state.seasonGameErrors) viewModel.loadSeasonGames(season)
+            else if (season in state.loadedAttendedSeasons) viewModel.loadSeasonStats(season)
+        }
+    }
 
     LaunchedEffect(state.message) { state.message?.let { snackbar.showSnackbar(it) } }
     BackHandler(enabled = state.selectedGame != null || state.selectedOpponent != null) {
@@ -147,11 +168,17 @@ fun BlueJacketsScreen(viewModel: BlueJacketsViewModel = viewModel()) {
                 when {
                     state.selectedGame != null -> GameDetailPage(state, viewModel)
                     state.selectedOpponent != null -> OpponentPage(state, viewModel)
-                    tab == "Dashboard" -> DashboardPage(state, viewModel)
+                    tab == "Dashboard" -> DashboardPage(state, viewModel, dashboardListState,
+                        expandedSeasons) { season ->
+                        expandedSeasons = ArrayList(expandedSeasons).apply {
+                            if (!remove(season)) add(season)
+                        }
+                    }
                     else -> SchedulePage(
                         state, viewModel, opponentFilter, { opponentFilter = it },
                         fromDate, { fromDate = it }, toDate, { toDate = it },
-                        attendanceFilter, { attendanceFilter = it }, filtersExpanded,
+                        attendanceFilter, { attendanceFilter = it }, showOnlyAttended,
+                        { showOnlyAttended = it }, filtersExpanded,
                         { filtersExpanded = !filtersExpanded }
                     )
                 }
@@ -182,9 +209,12 @@ private fun PageTitle(title: String, subtitle: String, onBack: (() -> Unit)? = n
 }
 
 @Composable
-private fun DashboardPage(state: JacketsUiState, viewModel: BlueJacketsViewModel) {
+private fun DashboardPage(state: JacketsUiState, viewModel: BlueJacketsViewModel,
+                          listState: LazyListState, expandedSeasons: List<Int>,
+                          onToggleSeason: (Int) -> Unit) {
     LazyColumn(
         modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
+        state = listState,
         contentPadding = pagePadding,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -203,6 +233,47 @@ private fun DashboardPage(state: JacketsUiState, viewModel: BlueJacketsViewModel
             item { LifetimeHero(summary.combined) }
             item { CompetitionSwitch(state.view, viewModel::selectView) }
             item { StatOverview(summary.totalsFor(state.view), state.view.label) }
+            item { SectionHeading("Season by season", "Attendance since 2021–22") }
+            items(viewModel.seasonIds, key = { "season-$it" }) { season ->
+                val totals = state.seasons[season]?.totalsFor(state.view)
+                val expanded = season in expandedSeasons
+                Panel {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable { onToggleSeason(season) },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(seasonLabel(season), style = MaterialTheme.typography.titleMedium)
+                            Text(if (totals == null) "Unavailable" else
+                                "${totals.totalAttended} attended  ·  ${record(totals)}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = "${if (expanded) "Collapse" else "Expand"} ${seasonLabel(season)}")
+                    }
+                    if (expanded) {
+                        Spacer(Modifier.height(12.dp))
+                        when {
+                            season in state.loadingAttendedSeasons -> StatusLine("Loading attended games…")
+                            season in state.seasonGameErrors -> {
+                                Text(state.seasonGameErrors[season].orEmpty(),
+                                    color = MaterialTheme.colorScheme.error)
+                                TextButton(onClick = { viewModel.loadSeasonGames(season) }) { Text("Retry games") }
+                            }
+                            season !in state.loadedAttendedSeasons -> StatusLine("Loading attended games…")
+                            else -> {
+                                val games = attendedSeasonGames(
+                                    state.attendedBySeason[season].orEmpty(), season, state.view)
+                                if (games.isEmpty()) Text("No attended games in this competition.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                games.forEach { game ->
+                                    Spacer(Modifier.height(8.dp))
+                                    GameRow(game, state.statsByGame[game.id]) { viewModel.openGame(game) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             item { SectionHeading("Record by opponent", "Tap a team to see your games") }
             val opponents = summary.opponentsFor(state.view).toSortedMap()
             if (opponents.isEmpty()) item {
@@ -210,19 +281,6 @@ private fun DashboardPage(state: JacketsUiState, viewModel: BlueJacketsViewModel
             }
             items(opponents.toList(), key = { "opponent-${it.first}" }) { (code, totals) ->
                 OpponentCard(code, totals) { viewModel.openOpponent(code) }
-            }
-            item { SectionHeading("Season by season", "Attendance since 2021–22") }
-            items(viewModel.seasonIds, key = { "season-$it" }) { season ->
-                val totals = state.seasons[season]?.totalsFor(state.view)
-                Panel {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(seasonLabel(season), style = MaterialTheme.typography.titleMedium)
-                        Text(if (totals == null) "Unavailable" else
-                            "${totals.totalAttended} attended  ·  ${record(totals)}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
             }
         }
     }
@@ -413,10 +471,12 @@ private fun SchedulePage(
     fromDate: String, onFromDate: (String) -> Unit,
     toDate: String, onToDate: (String) -> Unit,
     attendance: String?, onAttendance: (String?) -> Unit,
+    showOnlyAttended: Boolean, onShowOnlyAttended: (Boolean) -> Unit,
     filtersExpanded: Boolean, onToggleFilters: () -> Unit
 ) {
     val seasonTotals = state.seasons[state.season]?.totalsFor(state.view)
-    val visible = filterGames(state.games, state.view, opponent, fromDate, toDate, attendance)
+    val visible = filterGames(state.games, state.view, opponent, fromDate, toDate,
+        attendance, showOnlyAttended)
     LazyColumn(
         modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
         contentPadding = pagePadding,
@@ -429,6 +489,15 @@ private fun SchedulePage(
         if (state.refreshing) item { StatusLine("Loading schedule…") }
         item { SeasonPicker(state.season, viewModel.seasonIds, viewModel::selectSeason) }
         item { CompetitionSwitch(state.view, viewModel::selectView) }
+        item {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .toggleable(value = showOnlyAttended, onValueChange = onShowOnlyAttended),
+                verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = showOnlyAttended, onCheckedChange = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Show only attended", style = MaterialTheme.typography.bodyLarge)
+            }
+        }
         if (seasonTotals != null) item {
             Panel {
                 Text("${seasonTotals.totalAttended} ATTENDED", style = MaterialTheme.typography.titleLarge)
@@ -446,6 +515,10 @@ private fun SchedulePage(
         state.scheduleError?.let { item { FeedbackPanel(it, viewModel::refresh, "Retry schedule") } }
         if (visible.isEmpty() && !state.loading && !state.refreshing && state.scheduleError == null) item {
             FeedbackPanel(if (state.games.isEmpty()) "No eligible games are available for this season yet."
+                else if (showOnlyAttended && attendance != null && attendance != "attended")
+                    "No games match these attendance filters. Change the status filter or turn off 'Show only attended'."
+                else if (showOnlyAttended)
+                    "No attended games found for this season and filter. Turn off 'Show only attended' to see the full schedule."
                 else "No games match these filters. Try another season or filter.")
         }
         items(visible, key = { it.id }) { game ->

@@ -65,6 +65,112 @@ class BlueJacketsTrackerTest {
     }
 
     @Test
+    fun attendedSeasonGamesAreSeasonScopedDistinctAndNewestFirst() {
+        val older = game(1, 2, "2026-10-10", "NYR").copy(attendanceStatus = "attended")
+        val playoff = game(2, 3, "2027-04-20", "DET").copy(attendanceStatus = "attended")
+        val otherSeason = older.copy(id = 3, season = 20252026)
+        val games = listOf(older, playoff, playoff, otherSeason,
+            game(4, 2, "2027-03-01", "BOS"))
+
+        assertEquals(listOf(2L, 1L), attendedSeasonGames(games, 20262027,
+            JacketsView.Combined).map { it.id })
+        assertEquals(listOf("DET", "NYR"), attendedSeasonGames(games, 20262027,
+            JacketsView.Combined).map { it.opponent })
+        assertEquals(listOf(1L), attendedSeasonGames(games, 20262027,
+            JacketsView.Regular).map { it.id })
+        assertEquals(listOf(2L), attendedSeasonGames(games, 20262027,
+            JacketsView.Playoffs).map { it.id })
+        assertTrue(attendedSeasonGames(games, 20212022, JacketsView.Combined).isEmpty())
+    }
+
+    @Test
+    fun showOnlyAttendedCombinesWithExistingScheduleFilters() {
+        val regular = game(1, 2, "2026-10-10", "NYR")
+        val attendedRegular = regular.copy(id = 2, attendanceStatus = "attended")
+        val attendedPlayoff = game(3, 3, "2027-04-20", "DET")
+            .copy(attendanceStatus = "attended")
+        val games = listOf(regular, attendedRegular, attendedPlayoff)
+
+        assertEquals(listOf(2L, 3L), filterGames(games, JacketsView.Combined,
+            "", "", "", null, true).map { it.id })
+        assertEquals(games, filterGames(games, JacketsView.Combined,
+            "", "", "", null, false))
+        assertEquals(listOf(3L), filterGames(games, JacketsView.Playoffs,
+            "DET", "2027-01-01", "2027-05-01", null, true).map { it.id })
+        assertTrue(filterGames(games, JacketsView.Combined,
+            "", "", "", "going", true).isEmpty())
+    }
+
+    @Test
+    fun seasonExpansionReusesAttendedCacheAndGameIdentity() {
+        val source = OpponentSource()
+        val vm = BlueJacketsViewModel(source, CoroutineScope(Dispatchers.Unconfined), 2022)
+
+        vm.loadSeasonGames(20212022)
+        vm.loadSeasonGames(20212022)
+        assertEquals(1, source.historicalAttendanceQueries)
+        assertEquals(listOf(11L, 13L), attendedSeasonGames(
+            vm.uiState.value.attendedBySeason[20212022].orEmpty(), 20212022,
+            JacketsView.Combined).map { it.id })
+        vm.loadSeasonStats(20212022)
+        assertEquals("2–3", gameScore(vm.uiState.value.statsByGame[11L]))
+        val game = attendedSeasonGames(vm.uiState.value.attendedBySeason[20212022].orEmpty(),
+            20212022, JacketsView.Combined).first { it.id == 11L }
+        vm.openGame(game)
+        assertEquals(11L, vm.uiState.value.selectedGame?.id)
+        assertEquals(20212022, vm.uiState.value.selectedGame?.season)
+        vm.closeGame()
+        vm.openOpponent("DET")
+        assertEquals(1, source.historicalAttendanceQueries)
+        assertEquals(listOf(11L, 21L), vm.uiState.value.opponentGames().map { it.id })
+    }
+
+    @Test
+    fun openingExpandedGameSharesInFlightStatisticsRequest() {
+        val source = OpponentSource()
+        val vm = BlueJacketsViewModel(source, CoroutineScope(Dispatchers.Unconfined), 2022)
+        vm.loadSeasonGames(20212022)
+        val game = vm.uiState.value.attendedBySeason[20212022].orEmpty()
+            .first { it.id == 11L }
+        val gate = CompletableDeferred<Unit>()
+        source.detailGate = gate
+
+        vm.loadSeasonStats(20212022)
+        assertEquals(2, source.detailCalls)
+        vm.openGame(game)
+        assertEquals(2, source.detailCalls)
+        gate.complete(Unit)
+        assertEquals("2–3", gameScore(vm.uiState.value.selectedStats))
+        assertEquals(2, source.detailCalls)
+    }
+
+    @Test
+    fun attendanceMutationUpdatesScheduleAndExpandedSeasonWithoutRestart() {
+        val source = FakeSource()
+        val vm = BlueJacketsViewModel(source, CoroutineScope(Dispatchers.Unconfined), 2021)
+        val season = 20212022
+        assertTrue(filterGames(vm.uiState.value.games, JacketsView.Combined,
+            "", "", "", null, true).isEmpty())
+        vm.loadSeasonGames(season)
+        assertTrue(vm.uiState.value.attendedBySeason[season].orEmpty().isEmpty())
+
+        vm.openGame(vm.uiState.value.games.single())
+        vm.setAttendance(vm.uiState.value.selectedGame!!, "attended")
+        vm.closeGame()
+        assertEquals(listOf(99L), filterGames(vm.uiState.value.games, JacketsView.Combined,
+            "", "", "", null, true).map { it.id })
+        assertEquals(listOf(99L), attendedSeasonGames(
+            vm.uiState.value.attendedBySeason[season].orEmpty(), season,
+            JacketsView.Combined).map { it.id })
+
+        vm.removeAttendance(vm.uiState.value.games.single())
+        assertTrue(filterGames(vm.uiState.value.games, JacketsView.Combined,
+            "", "", "", null, true).isEmpty())
+        assertTrue(attendedSeasonGames(vm.uiState.value.attendedBySeason[season].orEmpty(),
+            season, JacketsView.Combined).isEmpty())
+    }
+
+    @Test
     fun savedAttendanceSurvivesStatisticsReloadFailure() {
         val source = FakeSource()
         val vm = BlueJacketsViewModel(source, CoroutineScope(Dispatchers.Unconfined), 2021)
@@ -317,12 +423,13 @@ class BlueJacketsTrackerTest {
         var historicalStatus: String? = "attended"
         var historicalAttendanceQueries = 0
         var historicalFetchGate: CompletableDeferred<Unit>? = null
+        var detailGate: CompletableDeferred<Unit>? = null
         private val regular = JacketsGame(11, 20212022, 2, "2021-11-03", null,
             "DET", false, "OFF", "attended", "OFF", true)
         private val playoff = JacketsGame(21, 20222023, 3, "2022-11-04", null,
             "DET", true, "OFF", "attended", "OFF", true)
         private val going = regular.copy(id = 12, attendanceStatus = "going")
-        private val other = regular.copy(id = 13, opponent = "NYR")
+        private val other = regular.copy(id = 13, gameDate = "2021-11-02", opponent = "NYR")
         override suspend fun games(season: Int): List<JacketsGame> =
             if (season == 20212022) listOf(regular.copy(
                 attendanceStatus = historicalStatus,
@@ -356,6 +463,7 @@ class BlueJacketsTrackerTest {
         override suspend fun removeAttendance(gameId: Long) = Unit
         override suspend fun gameStats(gameId: Long): JacketsGameStats {
             detailCalls++
+            detailGate?.await()
             return if (finalAvailable) JacketsGameStats(gameId, "OFF",
                 if (missingFinalGoal) null else 2, 3, 30, 32, "OTL",
                 "2026-11-11T10:00:00Z", null, 1, null)
