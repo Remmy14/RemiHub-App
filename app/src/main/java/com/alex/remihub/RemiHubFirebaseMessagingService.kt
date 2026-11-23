@@ -49,32 +49,36 @@ class RemiHubFirebaseMessagingService : FirebaseMessagingService() {
                 body = body,
                 fitnessInitialTab = fitnessTab
             )
+        } else if (NotificationRouting.isFinanceHealthPayload(message.data)) {
+            showNotification(title = title, body = body, financeHealth = true)
         }
     }
 
-    private fun showNotification(title: String, body: String, fitnessInitialTab: String?) {
+    private fun showNotification(title: String, body: String,
+                                 fitnessInitialTab: String? = null, financeHealth: Boolean = false) {
         ensureNotificationChannel()
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             fitnessInitialTab?.let {
                 putExtra(NotificationRouting.ExtraFitnessInitialTab, it)
             }
+            if (financeHealth) putExtra(NotificationRouting.ExtraFinanceHealth, true)
         }
         val pendingIntent = PendingIntent.getActivity(
             this,
-            1209,
+            if (financeHealth) 1210 else 1209,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(R.drawable.fitness_icon)
+            .setSmallIcon(if (financeHealth) R.drawable.finance_icon else R.drawable.fitness_icon)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
         try {
-            NotificationManagerCompat.from(this).notify(1209, notification)
+            NotificationManagerCompat.from(this).notify(if (financeHealth) 1210 else 1209, notification)
         } catch (securityException: SecurityException) {
             Log.w("FCM", "Notification permission is not granted", securityException)
         }

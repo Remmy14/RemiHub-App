@@ -75,6 +75,122 @@ data class ManualAccount(
 data class ManualAccountListResponse(val success: Boolean, val data: List<ManualAccount>)
 data class ManualAccountResponse(val success: Boolean, val data: ManualAccount)
 
+data class FinanceEnvelope<T>(val success: Boolean, val data: T)
+
+data class FinanceDirectoryAccount(
+    val id: String, val source: String,
+    @SerializedName("source_account_id") val sourceAccountId: String,
+    @SerializedName("institution_label") val institutionLabel: String?,
+    val name: String, @SerializedName("official_name") val officialName: String?,
+    val mask: String?, val type: String?, val subtype: String?,
+    @SerializedName("asset_category") val assetCategory: String,
+    @SerializedName("include_in_net_worth") val includeInNetWorth: Boolean,
+    @SerializedName("display_name") val displayName: String?,
+    @SerializedName("display_order") val displayOrder: Int?,
+    @SerializedName("updated_at") val updatedAt: String?
+)
+
+data class FinanceIssue(val code: String, val description: String, val action: String?)
+
+data class FinanceAccountVerification(
+    @SerializedName("connection_status") val connectionStatus: String,
+    @SerializedName("inventory_status") val inventoryStatus: String,
+    @SerializedName("item_inventory_status") val itemInventoryStatus: String,
+    @SerializedName("attempted_at") val attemptedAt: String?,
+    @SerializedName("succeeded_at") val succeededAt: String?,
+    val method: String?, val outcome: String,
+    @SerializedName("live_balance_tested") val liveBalanceTested: Boolean,
+    @SerializedName("cached_balance_status") val cachedBalanceStatus: String,
+    @SerializedName("collection_readiness") val collectionReadiness: String
+)
+
+data class FinanceAccountHealth(
+    @SerializedName("account_id") val accountId: String,
+    @SerializedName("display_name") val displayName: String,
+    val category: String?, @SerializedName("source_type") val sourceType: String,
+    @SerializedName("included_in_net_worth") val includedInNetWorth: Boolean,
+    val health: String, val freshness: String,
+    @SerializedName("last_successful_update") val lastSuccessfulUpdate: String?,
+    @SerializedName("last_monthly_balance_collection") val lastMonthlyBalanceCollection: String?,
+    val verification: FinanceAccountVerification?, val issues: List<FinanceIssue>,
+    val explanation: String, @SerializedName("recommended_action") val recommendedAction: String?
+)
+
+data class FinanceHealthCounts(val healthy: Int, val warning: Int, val blocked: Int, val unknown: Int)
+data class FinanceSnapshotReadiness(
+    val readiness: String, @SerializedName("snapshot_month") val snapshotMonth: String,
+    @SerializedName("blocking_conditions") val blockingConditions: List<FinanceIssue>,
+    val warnings: List<FinanceIssue>, val explanation: String
+)
+data class FinanceHealthAssessment(
+    val readiness: String, @SerializedName("assessed_at") val assessedAt: String,
+    @SerializedName("data_as_of") val dataAsOf: String?,
+    @SerializedName("sufficient_evidence") val sufficientEvidence: Boolean,
+    val counts: FinanceHealthCounts,
+    @SerializedName("actionable_issues") val actionableIssues: List<FinanceIssue>,
+    val accounts: List<FinanceAccountHealth>, val snapshot: FinanceSnapshotReadiness
+)
+
+data class FinanceMonitorIssue(
+    @SerializedName("issue_key") val issueKey: String, val code: String,
+    @SerializedName("source_type") val sourceType: String, val severity: String,
+    @SerializedName("source_id") val sourceId: String,
+    val occurrence: Int, @SerializedName("opened_at") val openedAt: String,
+    @SerializedName("last_seen_at") val lastSeenAt: String
+)
+data class FinanceMonitorEvent(
+    @SerializedName("event_type") val eventType: String,
+    @SerializedName("target_month") val targetMonth: String?,
+    @SerializedName("created_at") val createdAt: String
+)
+data class FinanceMonitoring(
+    @SerializedName("assessed_at") val assessedAt: String?,
+    val readiness: String?, @SerializedName("previous_readiness") val previousReadiness: String?,
+    @SerializedName("outstanding_issues") val outstandingIssues: List<FinanceMonitorIssue>,
+    val history: List<FinanceMonitorEvent>
+)
+
+data class FinanceVerificationConnection(
+    val label: String, val outcome: String,
+    @SerializedName("connection_status") val connectionStatus: String,
+    @SerializedName("inventory_status") val inventoryStatus: String,
+    val method: String, @SerializedName("included_accounts") val includedAccounts: Int,
+    @SerializedName("missing_accounts") val missingAccounts: Int,
+    @SerializedName("invalid_cached_balances") val invalidCachedBalances: Int,
+    @SerializedName("live_balance_tested") val liveBalanceTested: Boolean,
+    @SerializedName("issue_code") val issueCode: String?, val explanation: String,
+    @SerializedName("recommended_action") val recommendedAction: String?
+)
+data class FinanceVerificationSummary(
+    @SerializedName("connections_checked") val connectionsChecked: Int?,
+    @SerializedName("connections_with_problems") val connectionsWithProblems: Int?,
+    @SerializedName("connections_uncertain") val connectionsUncertain: Int?,
+    @SerializedName("included_accounts") val includedAccounts: Int?,
+    @SerializedName("accounts_with_actionable_issues") val accountsWithActionableIssues: Int?,
+    @SerializedName("methods_used") val methodsUsed: List<String>?,
+    @SerializedName("live_balance_tested") val liveBalanceTested: Boolean?
+)
+data class FinanceVerificationAccountResult(
+    @SerializedName("account_id") val accountId: String,
+    @SerializedName("display_name") val displayName: String,
+    val health: String,
+    val verification: FinanceAccountVerification?,
+    val issues: List<FinanceIssue>?,
+    @SerializedName("recommended_action") val recommendedAction: String?
+)
+data class FinanceVerificationResults(
+    val connections: List<FinanceVerificationConnection>?,
+    val accounts: List<FinanceVerificationAccountResult>?
+)
+data class FinanceVerificationExecution(
+    @SerializedName("execution_id") val executionId: String?, val trigger: String,
+    val status: String, val reused: Boolean,
+    @SerializedName("retry_at") val retryAt: String?,
+    @SerializedName("completed_at") val completedAt: String?,
+    val summary: FinanceVerificationSummary?, val results: FinanceVerificationResults?,
+    @SerializedName("error_code") val errorCode: String?
+)
+
 data class ManualAccountCreateRequest(
     val name: String,
     val classification: String,
@@ -86,6 +202,24 @@ data class ManualAccountCreateRequest(
 )
 
 interface FinanceService {
+    @GET("/finance/preflight")
+    suspend fun getPreflight(): FinanceEnvelope<FinanceHealthAssessment>
+
+    @GET("/finance/monitoring")
+    suspend fun getMonitoring(): FinanceEnvelope<FinanceMonitoring>
+
+    @POST("/finance/verification/run")
+    suspend fun startVerification(@Body request: JsonObject = JsonObject()): FinanceEnvelope<FinanceVerificationExecution>
+
+    @GET("/finance/verification/runs/{run_id}")
+    suspend fun getVerificationRun(@Path("run_id") runId: String): FinanceEnvelope<FinanceVerificationExecution>
+
+    @GET("/finance/accounts")
+    suspend fun getAccounts(): FinanceEnvelope<List<FinanceDirectoryAccount>>
+
+    @PATCH("/finance/accounts/{account_id}")
+    suspend fun updateAccount(@Path("account_id") accountId: String, @Body patch: JsonObject): FinanceEnvelope<FinanceDirectoryAccount>
+
     @GET("/finance/summary")
     suspend fun getSummary(): FinanceSummary
 

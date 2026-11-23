@@ -42,6 +42,10 @@ import com.alex.remihub.speedtest.SpeedTestScreen
 import com.alex.remihub.autographs.AddAutographScreen
 import com.alex.remihub.weather.WeatherScreen
 import com.alex.remihub.finance.FinanceScreen
+import com.alex.remihub.finance.FinanceHealthScreen
+import com.alex.remihub.finance.FinanceHealthAccountScreen
+import com.alex.remihub.finance.FinanceDirectoryAccountScreen
+import com.alex.remihub.finance.FinanceHealthViewModel
 import com.alex.remihub.finance.ManualAccountDetailScreen
 import com.alex.remihub.finance.ManualAccountEditorScreen
 import com.alex.remihub.finance.ManualAccountsListScreen
@@ -179,6 +183,7 @@ fun RemiHubApp(
     availableUpdate: AppReleaseInfo? = null,
     authenticatedUser: AuthenticatedUser,
     initialFitnessTab: String? = null,
+    financeHealthIntentVersion: Int = 0,
     onSignOut: () -> Unit
 ) {
     val navController: NavHostController = rememberNavController()
@@ -192,11 +197,17 @@ fun RemiHubApp(
     var financeRefreshToken by remember { mutableStateOf(0) }
     var autographHelmetId by rememberSaveable(authenticatedUser.id) { mutableStateOf<String?>(null) }
     val manualAccountsViewModel = if (isAdmin) viewModel<ManualAccountsViewModel>() else null
+    val financeHealthViewModel = if (isAdmin) viewModel<FinanceHealthViewModel>() else null
     LaunchedEffect(initialFitnessTab) {
         if (initialFitnessTab == NotificationRouting.FitnessWeightTab) {
             navController.navigate(Screen.Fitness.weightRoute()) {
                 launchSingleTop = true
             }
+        }
+    }
+    LaunchedEffect(financeHealthIntentVersion, isAdmin) {
+        if (financeHealthIntentVersion > 0 && isAdmin) {
+            navController.navigate(Screen.FinanceHealth.route) { launchSingleTop = true }
         }
     }
 
@@ -221,8 +232,38 @@ fun RemiHubApp(
             FinanceScreen(
                 refreshToken = financeRefreshToken,
                 canManageManualAccounts = isAdmin,
-                onManualAccountsClick = { navController.navigate(Screen.ManualAccounts.route) }
+                onManualAccountsClick = { navController.navigate(Screen.ManualAccounts.route) },
+                onAccountHealthClick = { navController.navigate(Screen.FinanceHealth.route) }
             )
+        }
+        financeHealthViewModel?.let { healthViewModel ->
+            composable(Screen.FinanceHealth.route) {
+                FinanceHealthScreen(
+                    userId = authenticatedUser.id,
+                    viewModel = healthViewModel,
+                    onBack = { navController.popBackStack() },
+                    onAccount = { id -> navController.navigate(Screen.FinanceHealthAccount.routeFor(id)) }
+                )
+            }
+            composable(
+                route = Screen.FinanceHealthAccount.route,
+                arguments = listOf(navArgument(Screen.FinanceHealthAccount.AccountIdArg) { type = NavType.StringType })
+            ) { entry ->
+                val id = requireNotNull(entry.arguments?.getString(Screen.FinanceHealthAccount.AccountIdArg))
+                FinanceHealthAccountScreen(
+                    accountId = id, viewModel = healthViewModel,
+                    onBack = { navController.popBackStack() },
+                    onManualAccount = { navController.navigate(Screen.ManualAccountDetail.routeFor(it)) },
+                    onDirectoryAccount = { navController.navigate(Screen.FinanceDirectoryAccount.routeFor(it)) }
+                )
+            }
+            composable(
+                route = Screen.FinanceDirectoryAccount.route,
+                arguments = listOf(navArgument(Screen.FinanceHealthAccount.AccountIdArg) { type = NavType.StringType })
+            ) { entry ->
+                val id = requireNotNull(entry.arguments?.getString(Screen.FinanceHealthAccount.AccountIdArg))
+                FinanceDirectoryAccountScreen(id, healthViewModel) { navController.popBackStack() }
+            }
         }
         manualAccountsViewModel?.let { accountsViewModel ->
             composable(Screen.ManualAccounts.route) {
@@ -341,7 +382,10 @@ fun RemiHubApp(
         composable(Screen.Settings.route) {
             SettingsScreen(
                 authenticatedUser = authenticatedUser,
-                onSignOut = onSignOut,
+                onSignOut = {
+                    if (financeHealthViewModel == null) onSignOut()
+                    else financeHealthViewModel.clearForSignOut(authenticatedUser.id, onSignOut)
+                },
                 onTileOrderClick = {
                     navController.navigate(Screen.TileOrderSettings.route)
                 },

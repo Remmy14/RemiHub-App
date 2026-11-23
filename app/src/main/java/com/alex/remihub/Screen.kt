@@ -11,6 +11,14 @@ sealed class Screen(val route: String) {
     object Pool : Screen("pool_monitor")
     object Plex : Screen("plexdownloader")
     object Finance : Screen("finance")
+    object FinanceHealth : Screen("finance/health")
+    object FinanceHealthAccount : Screen("finance/health/{account_id}") {
+        const val AccountIdArg = "account_id"
+        fun routeFor(id: String) = "finance/health/$id"
+    }
+    object FinanceDirectoryAccount : Screen("finance/accounts/{account_id}") {
+        fun routeFor(id: String) = "finance/accounts/$id"
+    }
     object ManualAccounts : Screen("finance/manual-accounts")
     object ManualAccountCreate : Screen("finance/manual-accounts/new")
     object ManualAccountDetail : Screen("finance/manual-accounts/{account_id}") {

@@ -31,10 +31,12 @@ class MainActivity : ComponentActivity() {
 
     private var availableUpdate by mutableStateOf<AppReleaseInfo?>(null)
     private var initialFitnessTab by mutableStateOf<String?>(null)
+    private var financeHealthIntentVersion by mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         initialFitnessTab = fitnessInitialTab(intent)
+        if (financeHealthInitialRoute(intent)) financeHealthIntentVersion += 1
 
         setContent {
             RemiHubTheme {
@@ -79,6 +81,7 @@ class MainActivity : ComponentActivity() {
                             availableUpdate = availableUpdate,
                             authenticatedUser = state.user,
                             initialFitnessTab = initialFitnessTab,
+                            financeHealthIntentVersion = financeHealthIntentVersion,
                             onSignOut = {
                                 availableUpdate = null
                                 authViewModel.signOut()
@@ -96,6 +99,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         initialFitnessTab = fitnessInitialTab(intent)
+        if (financeHealthInitialRoute(intent)) financeHealthIntentVersion += 1
     }
 
     private fun fitnessInitialTab(intent: Intent?): String? {
@@ -104,6 +108,13 @@ class MainActivity : ComponentActivity() {
         val extras = intent?.extras ?: return null
         val data = extras.keySet().associateWith { key -> extras.get(key).toString() }
         return NotificationRouting.fitnessInitialTabForPayload(data)
+    }
+
+    private fun financeHealthInitialRoute(intent: Intent?): Boolean {
+        if (intent?.getBooleanExtra(NotificationRouting.ExtraFinanceHealth, false) == true) return true
+        val extras = intent?.extras ?: return false
+        val data = extras.keySet().associateWith { key -> extras.get(key).toString() }
+        return NotificationRouting.isFinanceHealthPayload(data)
     }
 
     private fun requestNotificationPermission() {

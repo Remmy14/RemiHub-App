@@ -40,7 +40,8 @@ import kotlin.math.min
 fun FinanceScreen(
     refreshToken: Int = 0,
     canManageManualAccounts: Boolean = false,
-    onManualAccountsClick: () -> Unit = {}
+    onManualAccountsClick: () -> Unit = {},
+    onAccountHealthClick: () -> Unit = {}
 ) {
     var summary by remember { mutableStateOf<FinanceSummary?>(null) }
     var history by remember { mutableStateOf<List<FinanceHistoryPoint>>(emptyList()) }
@@ -111,6 +112,16 @@ fun FinanceScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             if (canManageManualAccounts) {
+                Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onAccountHealthClick),
+                    shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Account Health", style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold)
+                        Text("Review account evidence before the next monthly snapshot",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
                 Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onManualAccountsClick),
                     shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(16.dp)) {
