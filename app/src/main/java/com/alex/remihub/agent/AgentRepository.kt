@@ -9,6 +9,32 @@ class AgentRepository(
     private val service: AgentService = RetrofitClient.agentService,
     private val gson: Gson = Gson()
 ) {
+    suspend fun listBacklog(order: String): AgentBacklogListResponse {
+        require(order in BacklogOrder.values)
+        return service.listBacklog(order)
+    }
+
+    suspend fun getBacklogItem(id: String): AgentBacklogItem = service.getBacklogItem(id).data
+
+    suspend fun saveBacklogItem(id: String?, write: AgentBacklogWrite): AgentBacklogItem {
+        require(backlogWriteError(write.title, write.prompt) == null)
+        require(write.priority in BacklogPriority.values)
+        return if (id == null) service.createBacklogItem(write).data
+        else service.updateBacklogItem(id, write).data
+    }
+
+    suspend fun deleteBacklogItem(id: String) = service.deleteBacklogItem(id)
+
+    suspend fun reorderBacklog(ids: List<String>, revision: Int): Int {
+        return service.reorderBacklog(AgentBacklogReorder(revision, ids)).revision
+    }
+
+    suspend fun sendBacklogToPlanning(id: String): String {
+        val result = service.sendBacklogToPlanning(id).data
+        require(result.backlogItemId == id) { "Backlog promotion returned the wrong item." }
+        return result.cardId
+    }
+
     private val cardStatuses = setOf("planning_queued", "planning", "awaiting_feedback",
         "awaiting_implementation_approval", "implementation_queued", "implementing", "review_queued",
         "reviewing", "review_ready", "review_corrections_paused", "deployment_queued", "deploying",

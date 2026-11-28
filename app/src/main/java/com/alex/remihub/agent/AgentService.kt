@@ -1,12 +1,35 @@
 package com.alex.remihub.agent
 
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
 interface AgentService {
+    @GET("agent/backlog")
+    suspend fun listBacklog(@Query("order") order: String): AgentBacklogListResponse
+
+    @POST("agent/backlog")
+    suspend fun createBacklogItem(@Body request: AgentBacklogWrite): AgentBacklogItemResponse
+
+    @GET("agent/backlog/{item_id}")
+    suspend fun getBacklogItem(@Path("item_id") itemId: String): AgentBacklogItemResponse
+
+    @PUT("agent/backlog/{item_id}")
+    suspend fun updateBacklogItem(@Path("item_id") itemId: String, @Body request: AgentBacklogWrite): AgentBacklogItemResponse
+
+    @DELETE("agent/backlog/{item_id}")
+    suspend fun deleteBacklogItem(@Path("item_id") itemId: String)
+
+    @PUT("agent/backlog/order")
+    suspend fun reorderBacklog(@Body request: AgentBacklogReorder): AgentBacklogOrderResponse
+
+    @POST("agent/backlog/{item_id}/send-to-planning")
+    suspend fun sendBacklogToPlanning(@Path("item_id") itemId: String): AgentBacklogPromotionResponse
+
     @GET("agent/cards")
     suspend fun listCards(
         @Query("include_closed") includeClosed: Boolean = false

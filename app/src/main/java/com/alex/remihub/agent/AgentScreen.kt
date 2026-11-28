@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +42,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -63,26 +65,25 @@ fun AgentScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val selectedCard = state.selectedCard
-    var usageOpen by rememberSaveable { mutableStateOf(false) }
+    val backlogViewModel: AgentBacklogViewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "agent-backlog")
+    val backlogState by backlogViewModel.uiState.collectAsState()
+    var section by rememberSaveable { mutableStateOf("cards") }
+    var pendingSection by remember { mutableStateOf<String?>(null) }
     var usageCardId by rememberSaveable { mutableStateOf<String?>(null) }
 
-    if (usageOpen || usageCardId != null) {
-        BackHandler { usageOpen = false; usageCardId = null }
+    fun changeSection(next: String) {
+        if (backlogState.busy) return
+        if (section == "backlog" && next != "backlog" && backlogState.dirty) pendingSection = next
+        else section = next
+    }
+
+    if (usageCardId != null) {
+        BackHandler { usageCardId = null }
         Column {
-            TextButton(onClick = { usageOpen = false; usageCardId = null }) { Text("‹ Cards") }
+            TextButton(onClick = { usageCardId = null }) { Text("‹ Cards") }
             CodexUsageScreen(cardId = usageCardId, viewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "agent-usage-${usageCardId ?: "all"}"))
         }
-    } else if (selectedCard == null) {
-        AgentCardListScreen(
-            state = state,
-            onRefresh = viewModel::refreshCards,
-            onIncludeClosedChange = viewModel::setIncludeClosed,
-            onSelectCard = viewModel::selectCard,
-            onCreateCard = viewModel::createCard,
-            onClearError = viewModel::clearError,
-            onUsage = { usageOpen = true }
-        )
-    } else {
+    } else if (selectedCard != null) {
         BackHandler(onBack = viewModel::clearSelection)
         AgentCardDetailScreen(
             state = state,
@@ -93,6 +94,50 @@ fun AgentScreen(
             onPerformAction = viewModel::performAction,
             onClearError = viewModel::clearError,
             onUsage = { usageCardId = selectedCard.id }
+        )
+    } else {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("cards" to "Cards", "backlog" to "Backlog", "usage" to "Codex Usage").forEach { (id, label) ->
+                    TextButton(onClick = { changeSection(id) }) {
+                        Text(label, fontWeight = if (section == id) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
+            }
+            when (section) {
+                "backlog" -> AgentBacklogScreen(
+                    viewModel = backlogViewModel,
+                    onOpenCard = { cardId ->
+                        section = "cards"
+                        viewModel.refreshCards()
+                        viewModel.selectCard(cardId)
+                    }
+                )
+                "usage" -> CodexUsageScreen(viewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "agent-usage-all"))
+                else -> AgentCardListScreen(
+                    state = state,
+                    onRefresh = viewModel::refreshCards,
+                    onIncludeClosedChange = viewModel::setIncludeClosed,
+                    onSelectCard = viewModel::selectCard,
+                    onCreateCard = viewModel::createCard,
+                    onClearError = viewModel::clearError,
+                    onUsage = { changeSection("usage") }
+                )
+            }
+        }
+    }
+
+    pendingSection?.let { destination: String ->
+        AlertDialog(
+            onDismissRequest = { pendingSection = null },
+            title = { Text("Discard changes?") },
+            text = { Text("Discard unsaved backlog changes?") },
+            confirmButton = { TextButton(onClick = {
+                backlogViewModel.closeEditor()
+                section = destination
+                pendingSection = null
+            }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { pendingSection = null }) { Text("Keep editing") } }
         )
     }
 }
