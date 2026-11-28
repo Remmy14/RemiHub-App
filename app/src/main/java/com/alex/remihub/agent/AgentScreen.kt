@@ -28,6 +28,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -99,9 +100,7 @@ fun AgentScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("cards" to "Cards", "backlog" to "Backlog", "usage" to "Codex Usage").forEach { (id, label) ->
-                    TextButton(onClick = { changeSection(id) }) {
-                        Text(label, fontWeight = if (section == id) FontWeight.Bold else FontWeight.Normal)
-                    }
+                    FilterChip(selected = section == id, onClick = { changeSection(id) }, label = { Text(label) })
                 }
             }
             when (section) {
@@ -120,8 +119,7 @@ fun AgentScreen(
                     onIncludeClosedChange = viewModel::setIncludeClosed,
                     onSelectCard = viewModel::selectCard,
                     onCreateCard = viewModel::createCard,
-                    onClearError = viewModel::clearError,
-                    onUsage = { changeSection("usage") }
+                    onClearError = viewModel::clearError
                 )
             }
         }
@@ -149,8 +147,7 @@ private fun AgentCardListScreen(
     onIncludeClosedChange: (Boolean) -> Unit,
     onSelectCard: (String) -> Unit,
     onCreateCard: (String, String) -> Unit,
-    onClearError: () -> Unit,
-    onUsage: () -> Unit
+    onClearError: () -> Unit
 ) {
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -184,8 +181,6 @@ private fun AgentCardListScreen(
         }
 
         Spacer(modifier = Modifier.height(14.dp))
-
-        OutlinedButton(onClick = onUsage, modifier = Modifier.fillMaxWidth()) { Text("Codex Usage") }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
