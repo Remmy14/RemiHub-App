@@ -34,6 +34,7 @@ data class AdventuresUiState(
     val photos: List<Photo> = emptyList(), val photosTotal: Int = 0,
     val journal: Journal? = null, val memories: List<Memory> = emptyList(), val memoriesTotal: Int = 0,
     val rating: Rating? = null, val campground: Campground? = null,
+    val tripCampground: Campground? = null,
     val visits: CampgroundVisits? = null, val loading: Boolean = false,
     val loadingMore: Boolean = false, val busy: Boolean = false,
     val uploadProgress: String? = null,
@@ -43,7 +44,7 @@ data class AdventuresUiState(
 internal fun AdventuresUiState.selectTrip(id: String?): AdventuresUiState = copy(
     detailId = id, detailTab = 0, trip = null, activities = emptyList(), activitiesTotal = 0,
     checklist = null, photos = emptyList(), photosTotal = 0, journal = null,
-    memories = emptyList(), memoriesTotal = 0, rating = null, campground = null,
+    memories = emptyList(), memoriesTotal = 0, rating = null, campground = null, tripCampground = null,
     visits = null, error = null, photoError = null, notice = null,
     loading = false, loadingMore = false, uploadProgress = null
 )
@@ -213,11 +214,18 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     fun refreshTrip() {
         val id = state.value.detailId ?: return
         invalidateTripTabs()
-        state.update { it.ifTrip(id) { current -> current.copy(loadingMore = false) } }
+        state.update { it.ifTrip(id) { current -> current.copy(loadingMore = false, tripCampground = null) } }
         loadTrip(id, TripRead.DETAILS) { token ->
             val trip = repo.trip(id)
             updateTripRead(token) { it.copy(trip = trip) }
             if (currentTripRead(token)) refreshTripTab()
+            trip.campgroundId?.let { campgroundId -> viewModelScope.launch {
+                try {
+                    val campground = repo.campground(campgroundId)
+                    updateTripRead(token) { it.copy(tripCampground = campground) }
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { /* The trip remains usable when its address cannot be loaded. */ }
+            } }
         }
     }
     fun refreshTripTab() {
@@ -308,7 +316,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
         state.update { it.copy(loadingMore = false) }
         load({ campgroundsGeneration == generation }) { val page = repo.campgrounds(); state.update { if (campgroundsGeneration == generation) it.copy(campgrounds = page.items, campgroundsTotal = page.total) else it } }
     }
-    fun uploadPhotos(resolver: ContentResolver, uris: List<Uri>) {
+    fun uploadPhotos(resolver: ContentResolver, uris: List<Uri>, setAsCover: Boolean = false) {
         val id = state.value.detailId ?: return
         if (state.value.busy || uris.isEmpty()) return
         val originGeneration = contextGeneration
@@ -317,9 +325,10 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
             try {
                 uris.forEachIndexed { index, uri ->
                     state.update { it.ifTrip(id) { current -> current.copy(uploadProgress = "Uploading ${index + 1} of ${uris.size}…") } }
-                    repo.upload(id, resolver, uri)
+                    val photo = repo.upload(id, resolver, uri)
+                    if (setAsCover && index == 0) repo.setCover(id, photo.id)
                 }
-                state.update { it.ifTrip(id) { current -> current.copy(notice = "Photos uploaded") } }
+                state.update { it.ifTrip(id) { current -> current.copy(notice = if (setAsCover) "Cover photo added" else "Photos uploaded") } }
                 if (state.value.detailId == id) refreshTrip()
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {

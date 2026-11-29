@@ -1,13 +1,19 @@
 package com.alex.remihub.adventures
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 private val detailNames = listOf("Overview", "Plans", "Checklist", "Photos", "Memories")
@@ -15,6 +21,16 @@ private val detailNames = listOf("Overview", "Plans", "Checklist", "Photos", "Me
 @Composable
 internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, onEdit: () -> Unit, onTemplate: () -> Unit) {
     val trip = state.trip ?: return
+    val context = LocalContext.current
+    var pickingCoverForTrip by remember { mutableStateOf<String?>(null) }
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val targetTripId = pickingCoverForTrip
+        pickingCoverForTrip = null
+        if (uri != null && targetTripId == model.ui.value.detailId) {
+            model.uploadPhotos(context.contentResolver, listOf(uri), setAsCover = true)
+        }
+    }
+    val address = campgroundAddress(state.tripCampground)
     var confirmingTripDelete by remember { mutableStateOf(false) }
     Column {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -23,13 +39,40 @@ internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, on
         }
         when (state.detailTab) {
             0 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { PrivatePhoto(trip.coverPhotoId?.let { "/adventures/trips/${trip.id}/photos/$it/thumbnail" }, trip.title,
-                    Modifier.fillMaxWidth().height(210.dp)) }
+                item {
+                    if (trip.coverPhotoId != null) PrivatePhoto(
+                        "/adventures/trips/${trip.id}/photos/${trip.coverPhotoId}/thumbnail", trip.title,
+                        Modifier.fillMaxWidth().height(210.dp))
+                    else Box(Modifier.fillMaxWidth().height(210.dp)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .clickable(enabled = !state.busy) {
+                            pickingCoverForTrip = trip.id
+                            coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }, contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(40.dp))
+                            Text("Add cover photo", style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                }
+                state.uploadProgress?.let { progress -> item {
+                    Text(progress)
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                } }
+                state.photoError?.let { error -> item {
+                    Text(error, color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { model.setTripTab(3) }) { Text("View photos") }
+                } }
                 item { Text(trip.title, style = MaterialTheme.typography.headlineMedium) }
                 item { Text("${trip.state} · ${tripDateLabel(trip.arrivalDate, trip.departureDate)}") }
                 item { Text(listOfNotNull(trip.nights?.let { "$it nights" }, trip.calendarDays?.let { "$it calendar days" },
                     trip.daysUntilArrival?.takeIf { it >= 0 }?.let { "$it days to go" }, trip.tripDay?.let { "Day $it" }).joinToString(" · ")) }
                 item { Text(trip.campgroundName ?: trip.destination ?: "Destination undecided", style = MaterialTheme.typography.titleMedium) }
+                if (address != null) {
+                    item { TextButton(onClick = { openCampgroundMap(context, address, navigation = false) }) { Text(address) } }
+                    item { Button(onClick = { openCampgroundMap(context, address, navigation = true) },
+                        modifier = Modifier.fillMaxWidth()) { Text("Begin navigation") } }
+                }
                 item { Text("Plan: ${trip.intent}") }
                 trip.description?.let { item { Text(it) } }
                 item { Text("Reservation", style = MaterialTheme.typography.titleLarge) }

@@ -18,6 +18,24 @@ import retrofit2.HttpException
 import retrofit2.converter.gson.GsonConverterFactory
 
 class AdventuresContractTest {
+    @Test fun campgroundAddressRequiresStreetAndIncludesSavedLocation() {
+        assertNull(campgroundAddress(null))
+        assertNull(campgroundAddress(Campground(address = "  ", city = "Denver")))
+        assertEquals("123 Pine Rd, Denver, CO, 80202, US", campgroundAddress(Campground(
+            address = " 123 Pine Rd ", city = " Denver ", stateProvince = "CO",
+            postalCode = "80202", country = "US")))
+    }
+
+    @Test fun mapsLinksEncodeTheSameAddressForPreviewAndDriving() {
+        val address = "123 Pine Rd, Denver, CO"
+        assertEquals("geo:0,0?q=123+Pine+Rd%2C+Denver%2C+CO", mapsUri(address, false, false))
+        assertEquals("google.navigation:q=123+Pine+Rd%2C+Denver%2C+CO&mode=d", mapsUri(address, true, false))
+        assertEquals("https://www.google.com/maps/search/?api=1&query=123+Pine+Rd%2C+Denver%2C+CO",
+            mapsUri(address, false, true))
+        assertEquals("https://www.google.com/maps/dir/?api=1&destination=123+Pine+Rd%2C+Denver%2C+CO&travelmode=driving",
+            mapsUri(address, true, true))
+    }
+
     @Test fun dateOnlyDurationsAllowSameDayAndRejectPartialOrReversedDates() {
         assertEquals(3L to 4L, tripDuration("2026-11-20", "2026-11-23"))
         assertEquals(0L to 1L, tripDuration("2026-11-20", "2026-11-20"))
@@ -52,12 +70,14 @@ class AdventuresContractTest {
         val photo = Photo("photo-a", "trip-a", "camp.jpg", "image/jpeg", 100, null,
             false, 0, "", "", false, "/thumb", "/original")
         val first = AdventuresUiState(detailId = "trip-a", trip = Trip(id = "trip-a"),
+            tripCampground = Campground(id = "camp-a", address = "123 Pine Rd"),
             photos = listOf(photo), photosTotal = 1, activities = listOf(Activity(id = "activity-a")),
             checklist = Checklist(true, emptyList(), 0, 0, 0),
             memories = listOf(Memory(id = "memory-a")), journal = Journal(notes = "Private journal"))
 
         val second = first.selectTrip("trip-b")
         assertNull(second.trip)
+        assertNull(second.tripCampground)
         assertTrue(second.photos.isEmpty())
         assertEquals(0, second.photosTotal)
         assertTrue(second.activities.isEmpty())
