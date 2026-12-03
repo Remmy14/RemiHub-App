@@ -40,6 +40,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import com.alex.remihub.Screen
+import com.alex.remihub.agent.AgentAccessPolicy
 
 @Composable
 fun SettingsScreen(
@@ -47,7 +48,9 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     onTileOrderClick: () -> Unit,
     onPoolMonitorClick: () -> Unit,
-    onAboutClick: () -> Unit
+    onAboutClick: () -> Unit,
+    onPortalClick: () -> Unit,
+    onUserManagementClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -145,6 +148,13 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        if (AgentAccessPolicy.isAdmin(authenticatedUser.role)) {
+            SettingsEntry("Portal", "Public landing page links", onPortalClick)
+            Spacer(modifier = Modifier.height(12.dp))
+            SettingsEntry("User Management", "Enrolled users and module access", onUserManagementClick)
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
         // "About" sub screen card
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -170,6 +180,21 @@ fun SettingsScreen(
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun SettingsEntry(title: String, description: String, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        ListItem(
+            headlineContent = { Text(title) },
+            supportingContent = { Text(description) },
+            trailingContent = { Text("›", style = MaterialTheme.typography.headlineSmall) },
+            modifier = Modifier.clickable(onClick = onClick)
+        )
     }
 }
 

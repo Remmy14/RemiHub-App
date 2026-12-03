@@ -69,4 +69,6 @@ sealed class Screen(val route: String) {
     object PoolMonitorSettings : Screen("settings/pool_monitor")
     object TileOrderSettings : Screen("settings/tile_order")
     object AboutSettings : Screen("settings/about")
+    object PortalSettings : Screen("settings/portal")
+    object UserManagementSettings : Screen("settings/users")
 }

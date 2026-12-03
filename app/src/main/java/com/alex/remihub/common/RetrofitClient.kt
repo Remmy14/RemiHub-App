@@ -22,6 +22,8 @@ import com.alex.remihub.race.LeaderboardService
 import com.alex.remihub.race.PoolService
 import com.alex.remihub.race.RaceArchiveService
 import com.alex.remihub.rhstorage.RhStorageService
+import com.alex.remihub.settings.PortalSettingsService
+import com.alex.remihub.settings.UserManagementService
 import com.alex.remihub.speedtest.SpeedTestService
 import com.alex.remihub.spotify.RemiHubSpotifyService
 import com.alex.remihub.vehicles.VehiclesService
@@ -51,6 +53,8 @@ object RetrofitClient {
     }
 
     val authService: AuthService by lazy { retrofit.create(AuthService::class.java) }
+    val portalSettingsService: PortalSettingsService by lazy { retrofit.create(PortalSettingsService::class.java) }
+    val userManagementService: UserManagementService by lazy { retrofit.create(UserManagementService::class.java) }
     val agentService: AgentService by lazy { retrofit.create(AgentService::class.java) }
     val adventuresService: AdventuresService by lazy { retrofit.create(AdventuresService::class.java) }
     val blueJacketsService: BlueJacketsService by lazy { retrofit.create(BlueJacketsService::class.java) }

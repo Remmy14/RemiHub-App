@@ -70,6 +70,8 @@ import com.alex.remihub.auth.AuthenticatedUser
 import com.alex.remihub.settings.ModuleConfig
 import com.alex.remihub.settings.SettingsRepository
 import com.alex.remihub.settings.SettingsScreen
+import com.alex.remihub.settings.PortalSettingsScreen
+import com.alex.remihub.settings.UserManagementScreen
 import com.alex.remihub.settings.PoolMonitorSettingsScreen
 import com.alex.remihub.settings.TileOrderScreen
 import com.alex.remihub.settings.AboutScreen
@@ -394,6 +396,12 @@ fun RemiHubApp(
                 },
                 onAboutClick = {
                     navController.navigate(Screen.AboutSettings.route)
+                },
+                onPortalClick = {
+                    if (isAdmin) navController.navigate(Screen.PortalSettings.route)
+                },
+                onUserManagementClick = {
+                    if (isAdmin) navController.navigate(Screen.UserManagementSettings.route)
                 }
             )
         }
@@ -406,6 +414,10 @@ fun RemiHubApp(
         }
         composable(Screen.AboutSettings.route) {
             AboutScreen(initialAvailableUpdate = availableUpdate)
+        }
+        if (isAdmin) {
+            composable(Screen.PortalSettings.route) { PortalSettingsScreen() }
+            composable(Screen.UserManagementSettings.route) { UserManagementScreen() }
         }
     }
 }
