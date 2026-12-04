@@ -133,6 +133,18 @@ git diff --check
 
 Report changed files, Gradle task results, warnings, generated APK metadata, and hashes. `NO-SOURCE` is not acceptable after the authentication cutover.
 
+## Operator-authorized protected configuration maintenance
+
+Some Android configuration files are intentionally protected from card implementation diffs. The trusted validator hashes protected build files before and after validation, and the deployment manager rejects changes to those paths. Do not weaken either guard or have a card worker edit them.
+
+When a migration requires a protected configuration value (for example, the production `BASE_URL` in `app/build.gradle.kts`), handle that edit as a separate, explicitly authorized operator maintenance operation:
+
+1. Obtain explicit operator authorization for the exact repository, protected setting, and intended value. A card plan or implementation approval alone does not authorize this source-maintenance step.
+2. On `remillard-serv`, use the canonical `/opt/remihub-android` checkout as `alex`. Require a clean `master`, verify its current commit and GitHub `master`, and preserve the dedicated `github-remihub-app` remote. Change only the authorized setting, review the diff, commit it, and push by normal fast-forward. Verify the clean checkout and GitHub `master` resolve to the same commit. Never reset, rebase, or force-push.
+3. Reconcile the Agent Android source baselines to that exact commit before producing a replacement candidate. The planning checkout is advanced from GitHub using the repository-specific SSH alias and `--ff-only`. The implementation service reads `/opt/remihub-agent/repositories/remihub-android-implementation.git`; this is a local bare source repository. Synchronize its `master` by importing a bundle made from the verified canonical `master`, as `remihub-agent`, and require a fast-forward from the expected old commit. Verify the implementation source `master`, GitHub `master`, and canonical checkout all identify the authorized commit. Preserve the existing card feature branch, frozen patches, validator artifacts, and review attempts.
+4. Advance the card worktree only through its existing authorized correction lifecycle. The workspace manager's `refresh_base` path preserves tracked and untracked work in a named stash and retained `refs/remihub-preserved/*` ref, then fast-forwards and reapplies it. Verify the new implementation run reports the exact authorized base commit and that the protected configuration file matches that baseline before continuing. Do not manually edit card run metadata, replace frozen candidate artifacts, or retry review on a candidate with a stale base. If the card has no valid lifecycle transition to request the refresh, stop and investigate the execution blocker separately; do not improvise a bypass.
+5. Run the normal trusted Android validator against the exact replacement candidate, obtain independent review, then use the protected signing/publishing helper only for the exact reviewed artifact. Human deployment approval remains a separate required gate.
+
 ## Agent security model
 
 - Planning: read-only source, network denied, no signing or release authority.
