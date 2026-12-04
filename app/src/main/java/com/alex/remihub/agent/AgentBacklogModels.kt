@@ -22,6 +22,7 @@ data class AgentBacklogItem(
     val title: String,
     val prompt: String,
     val priority: String,
+    val attachments: List<AgentAttachment>? = null,
     @SerializedName("created_by") val createdBy: String,
     @SerializedName("created_at") val createdAt: String,
     @SerializedName("updated_at") val updatedAt: String,
@@ -30,7 +31,10 @@ data class AgentBacklogItem(
     @SerializedName("promoted_at") val promotedAt: String?
 )
 
-data class AgentBacklogWrite(val title: String, val prompt: String, val priority: String)
+data class AgentBacklogWrite(
+    val title: String, val prompt: String, val priority: String,
+    @SerializedName("replace_images") val replaceImages: Boolean? = null
+)
 
 data class AgentBacklogReorder(
     val revision: Int,

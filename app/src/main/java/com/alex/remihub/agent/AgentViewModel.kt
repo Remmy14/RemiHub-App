@@ -77,7 +77,8 @@ class AgentViewModel : ViewModel() {
         _uiState.value = _uiState.value.copy(errorMessage = null)
     }
 
-    fun createCard(title: String, description: String) {
+    fun createCard(title: String, description: String, images: List<AgentSelectedImage> = emptyList(),
+                   onSuccess: () -> Unit = {}) {
         val cleanTitle = title.trim()
         val cleanDescription = description.trim()
         if (cleanTitle.isBlank() || cleanDescription.isBlank()) {
@@ -94,13 +95,13 @@ class AgentViewModel : ViewModel() {
                         title = cleanTitle,
                         description = cleanDescription,
                         clientMessageId = UUID.randomUUID().toString()
-                    )
-                )
+                    ), images
+                ).also { onSuccess() }
             }
         }
     }
 
-    fun sendFollowUp(content: String) {
+    fun sendFollowUp(content: String, images: List<AgentSelectedImage> = emptyList(), onSuccess: () -> Unit = {}) {
         val card = _uiState.value.selectedCard ?: return
         if (!_uiState.value.canActOnCard()) {
             _uiState.value = _uiState.value.copy(errorMessage = "Refresh the card before sending a follow-up.")
@@ -125,13 +126,14 @@ class AgentViewModel : ViewModel() {
                     request = AgentMessageCreateRequest(
                         content = cleanContent,
                         clientMessageId = UUID.randomUUID().toString()
-                    )
-                )
+                    ), images
+                ).also { onSuccess() }
             }
         }
     }
 
-    fun performAction(action: String, notes: String?, findingIndexes: List<Int>? = null) {
+    fun performAction(action: String, notes: String?, findingIndexes: List<Int>? = null,
+                      images: List<AgentSelectedImage> = emptyList(), onSuccess: () -> Unit = {}) {
         val card = _uiState.value.selectedCard ?: return
         if (!_uiState.value.canActOnCard()) {
             _uiState.value = _uiState.value.copy(errorMessage = "Refresh the card before taking another action.")
@@ -147,10 +149,14 @@ class AgentViewModel : ViewModel() {
             _uiState.value = _uiState.value.copy(errorMessage = "Correction instructions are required.")
             return
         }
+        if (images.isNotEmpty() && notes.isNullOrBlank()) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Instructions or notes are required with images.")
+            return
+        }
 
         viewModelScope.launch {
             mutate(action = action, cardId = card.id) {
-                repository.performAction(card, action, notes, findingIndexes)
+                repository.performAction(card, action, notes, findingIndexes, images).also { onSuccess() }
             }
         }
     }

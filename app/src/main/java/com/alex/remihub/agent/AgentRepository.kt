@@ -2,13 +2,38 @@ package com.alex.remihub.agent
 
 import com.alex.remihub.common.RetrofitClient
 import com.google.gson.Gson
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
 import java.io.IOException
+
+internal fun agentRequestPart(gson: Gson, request: Any): RequestBody = gson.toJson(request)
+    .toRequestBody("application/json; charset=utf-8".toMediaType())
+
+internal fun agentImageParts(images: List<AgentSelectedImage>): List<MultipartBody.Part> {
+    validateAgentSelection(images)
+    return images.mapIndexed { index, image ->
+        MultipartBody.Part.createFormData("images", "agent-$index.${image.extension}",
+            image.bytes.toRequestBody(image.mime.toMediaType()))
+    }
+}
+
+internal fun backlogUsesMultipart(id: String?, images: List<AgentSelectedImage>, replaceImages: Boolean): Boolean {
+    require(id != null || !replaceImages)
+    require(id == null || images.isEmpty() || replaceImages)
+    return images.isNotEmpty() || id != null && replaceImages
+}
 
 class AgentRepository(
     private val service: AgentService = RetrofitClient.agentService,
     private val gson: Gson = Gson()
 ) {
+    private fun requestPart(request: Any): RequestBody = agentRequestPart(gson, request)
+
+    private fun imageParts(images: List<AgentSelectedImage>) = agentImageParts(images)
+
     suspend fun listBacklog(order: String): AgentBacklogListResponse {
         require(order in BacklogOrder.values)
         return service.listBacklog(order)
@@ -16,11 +41,18 @@ class AgentRepository(
 
     suspend fun getBacklogItem(id: String): AgentBacklogItem = service.getBacklogItem(id).data
 
-    suspend fun saveBacklogItem(id: String?, write: AgentBacklogWrite): AgentBacklogItem {
+    suspend fun saveBacklogItem(id: String?, write: AgentBacklogWrite,
+                                images: List<AgentSelectedImage> = emptyList(), replaceImages: Boolean = false): AgentBacklogItem {
         require(backlogWriteError(write.title, write.prompt) == null)
         require(write.priority in BacklogPriority.values)
-        return if (id == null) service.createBacklogItem(write).data
-        else service.updateBacklogItem(id, write).data
+        backlogUsesMultipart(id, images, replaceImages)
+        val body = if (id != null && replaceImages) write.copy(replaceImages = true) else write
+        return when {
+            id == null && images.isEmpty() -> service.createBacklogItem(body).data
+            id == null -> service.createBacklogItemWithImages(requestPart(body), imageParts(images)).data
+            replaceImages -> service.updateBacklogItemWithImages(id, requestPart(body), imageParts(images)).data
+            else -> service.updateBacklogItem(id, body).data
+        }
     }
 
     suspend fun deleteBacklogItem(id: String) = service.deleteBacklogItem(id)
@@ -59,30 +91,41 @@ class AgentRepository(
         return validatedDetail(service.getCard(cardId))
     }
 
-    suspend fun createCard(request: AgentCardCreateRequest): AgentCardDetail {
-        return validatedDetail(service.createCard(request))
+    suspend fun createCard(request: AgentCardCreateRequest, images: List<AgentSelectedImage> = emptyList()): AgentCardDetail {
+        return validatedDetail(if (images.isEmpty()) service.createCard(request)
+            else service.createCardWithImages(requestPart(request), imageParts(images)))
     }
 
-    suspend fun addFollowUp(cardId: String, request: AgentMessageCreateRequest): AgentCardDetail {
-        return validatedDetail(service.addFollowUp(cardId, request))
+    suspend fun addFollowUp(cardId: String, request: AgentMessageCreateRequest,
+                            images: List<AgentSelectedImage> = emptyList()): AgentCardDetail {
+        return validatedDetail(if (images.isEmpty()) service.addFollowUp(cardId, request)
+            else service.addFollowUpWithImages(cardId, requestPart(request), imageParts(images)))
     }
 
     suspend fun performAction(
         card: AgentCardDetail,
         action: String,
         notes: String?,
-        findingIndexes: List<Int>? = null
+        findingIndexes: List<Int>? = null,
+        images: List<AgentSelectedImage> = emptyList()
     ): AgentCardDetail {
+        require(images.isEmpty() || action in setOf(AgentActions.RETRY, AgentActions.RETURN_TO_IMPLEMENTATION,
+            AgentActions.CONTINUE_CORRECTIONS))
+        require(images.isEmpty() || !notes.isNullOrBlank()) { "Instructions or notes are required with images." }
         val request = AgentDecisionRequest(notes = notes?.takeIf { it.isNotBlank() })
         val cardId = card.id
         return when (action) {
             AgentActions.APPROVE_IMPLEMENTATION -> validatedDetail(service.approveImplementation(cardId, request))
             AgentActions.APPROVE_DEPLOYMENT -> validatedDetail(service.approveDeployment(cardId, request))
-            AgentActions.RETRY -> validatedDetail(service.retryCard(cardId, request))
+            AgentActions.RETRY -> validatedDetail(if (images.isEmpty()) service.retryCard(cardId, request)
+                else service.retryCardWithImages(cardId, requestPart(request), imageParts(images)))
             AgentActions.CANCEL -> validatedDetail(service.cancelCard(cardId, request))
             AgentActions.CLOSE -> validatedDetail(service.closeCard(cardId, request))
-            AgentActions.RETURN_TO_IMPLEMENTATION -> validatedDetail(service.returnToImplementation(cardId,
-                AgentMessageCreateRequest(content = notes?.trim().orEmpty())))
+            AgentActions.RETURN_TO_IMPLEMENTATION -> {
+                val body = AgentMessageCreateRequest(content = notes?.trim().orEmpty())
+                validatedDetail(if (images.isEmpty()) service.returnToImplementation(cardId, body)
+                    else service.returnToImplementationWithImages(cardId, requestPart(body), imageParts(images)))
+            }
             AgentActions.RETRY_GITHUB_SYNC -> {
                 val runId = card.deploymentRecovery?.deploymentRunId?.takeIf { it.isNotBlank() }
                     ?: error("Deployment recovery details are unavailable. Refresh the card.")
@@ -91,7 +134,8 @@ class AgentRepository(
             AgentActions.RETRY_REVIEW, AgentActions.CONTINUE_CORRECTIONS -> {
                 val review = AgentReviewPolicy.request(card, action, notes, findingIndexes)
                 if (action == AgentActions.RETRY_REVIEW) validatedDetail(service.retryReview(cardId, review.first, review.second))
-                else validatedDetail(service.continueCorrections(cardId, review.first, review.second))
+                else validatedDetail(if (images.isEmpty()) service.continueCorrections(cardId, review.first, review.second)
+                    else service.continueCorrectionsWithImages(cardId, review.first, requestPart(review.second), imageParts(images)))
             }
             else -> error("Unsupported Agent action: $action")
         }

@@ -1,5 +1,27 @@
 package com.alex.remihub.agent
 
+/** Identifies the card and review evidence that an unsent action draft belongs to. */
+internal data class AgentActionContext(
+    val action: String,
+    val cardId: String,
+    val revision: Int,
+    val latestRunId: String?,
+    val candidateDigest: String?
+) {
+    fun matches(card: AgentCardDetail): Boolean = this == from(card, action)
+
+    companion object {
+        fun from(card: AgentCardDetail, action: String): AgentActionContext {
+            val digest = if (action == AgentActions.CONTINUE_CORRECTIONS) {
+                card.runs.firstOrNull { it.id == card.latestRun?.id }
+                    ?.let { it.independentReview ?: it.resultMetadata.objectAt("independent_review") }
+                    ?.stringAt("candidate_digest")
+            } else null
+            return AgentActionContext(action, card.id, card.revision, card.latestRun?.id, digest)
+        }
+    }
+}
+
 object AgentAccessPolicy {
     fun isAdmin(role: String): Boolean {
         return role.trim().equals("admin", ignoreCase = true)

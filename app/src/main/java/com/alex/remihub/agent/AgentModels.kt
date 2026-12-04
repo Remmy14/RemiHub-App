@@ -4,6 +4,15 @@ import com.google.gson.JsonObject
 import com.google.gson.annotations.SerializedName
 import com.google.gson.annotations.JsonAdapter
 
+data class AgentAttachment(
+    val id: String,
+    @SerializedName("content_type") val contentType: String,
+    val width: Int,
+    val height: Int,
+    @SerializedName("byte_size") val byteSize: Long,
+    val sha256: String
+)
+
 data class AgentCardCreateRequest(
     val title: String,
     val description: String,
@@ -158,6 +167,7 @@ data class AgentMessage(
     @SerializedName("author_type")
     val authorType: String = "",
     val content: String = "",
+    val attachments: List<AgentAttachment>? = null,
     @SerializedName("created_by")
     val createdBy: String? = null,
     @SerializedName("client_message_id")

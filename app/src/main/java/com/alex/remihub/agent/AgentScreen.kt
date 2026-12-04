@@ -146,7 +146,7 @@ private fun AgentCardListScreen(
     onRefresh: () -> Unit,
     onIncludeClosedChange: (Boolean) -> Unit,
     onSelectCard: (String) -> Unit,
-    onCreateCard: (String, String) -> Unit,
+    onCreateCard: (String, String, List<AgentSelectedImage>, () -> Unit) -> Unit,
     onClearError: () -> Unit
 ) {
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
@@ -257,9 +257,10 @@ private fun AgentCardListScreen(
     if (showCreateDialog) {
         CreateAgentCardDialog(
             onDismiss = { showCreateDialog = false },
-            onCreate = { title, description ->
-                showCreateDialog = false
-                onCreateCard(title, description)
+            busy = state.actionInProgress != null,
+            error = state.errorMessage,
+            onCreate = { title, description, images ->
+                onCreateCard(title, description, images) { showCreateDialog = false }
             }
         )
     }
@@ -385,14 +386,20 @@ private fun AgentCardDetailScreen(
     card: AgentCardDetail,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    onSendFollowUp: (String) -> Unit,
-    onPerformAction: (String, String?, List<Int>?) -> Unit,
+    onSendFollowUp: (String, List<AgentSelectedImage>, () -> Unit) -> Unit,
+    onPerformAction: (String, String?, List<Int>?, List<AgentSelectedImage>, () -> Unit) -> Unit,
     onClearError: () -> Unit,
     onUsage: () -> Unit
 ) {
-    var pendingAction by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(card.id, card.revision, card.latestRun?.id, card.latestRun?.status, state.cardStale) { pendingAction = null }
+    var pendingAction by remember(card.id) { mutableStateOf<AgentActionContext?>(null) }
+    val currentAction = pendingAction
+    LaunchedEffect(card.id, card.revision, card.latestRun?.id,
+        AgentActionContext.from(card, AgentActions.CONTINUE_CORRECTIONS).candidateDigest) {
+        if (pendingAction?.matches(card) == false) pendingAction = null
+    }
     var followUp by rememberSaveable(card.id) { mutableStateOf("") }
+    var followUpImages by remember(card.id) { mutableStateOf<List<AgentSelectedImage>>(emptyList()) }
+    var checkingFollowUpImages by remember(card.id) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scrollScope = rememberCoroutineScope()
     val cardReady = state.canActOnCard()
@@ -476,12 +483,17 @@ private fun AgentCardDetailScreen(
                 item {
                     AgentFollowUpComposer(
                         value = followUp,
+                        images = followUpImages,
                         enabled = state.actionInProgress == null,
                         onValueChange = { followUp = it.take(20_000) },
+                        onImagesChange = { followUpImages = it },
+                        onCheckingChange = { checkingFollowUpImages = it },
+                        checkingImages = checkingFollowUpImages,
                         onSend = {
-                            val content = followUp
-                            followUp = ""
-                            onSendFollowUp(content)
+                            onSendFollowUp(followUp, followUpImages) {
+                                followUp = ""
+                                followUpImages = emptyList()
+                            }
                         }
                     )
                 }
@@ -492,7 +504,7 @@ private fun AgentCardDetailScreen(
                     AgentActionSection(
                         allowedActions = availableActions,
                         actionInProgress = state.actionInProgress,
-                        onAction = { action -> pendingAction = action }
+                        onAction = { action -> pendingAction = AgentActionContext.from(card, action) }
                     )
                 }
             }
@@ -531,14 +543,19 @@ private fun AgentCardDetailScreen(
         }
     }
 
-    pendingAction?.takeIf { cardReady }?.let { action ->
+    currentAction?.takeIf { it.matches(card) }?.let { context ->
+        val action = context.action
         AgentActionDialog(
             action = action,
             card = card,
             onDismiss = { pendingAction = null },
-            onConfirm = { notes, indexes ->
-                pendingAction = null
-                onPerformAction(action, notes, indexes)
+            busy = state.actionInProgress != null,
+            canSubmit = cardReady && action in card.allowedActions,
+            refreshing = state.isLoadingCard,
+            onRefresh = onRefresh,
+            error = state.errorMessage,
+            onConfirm = { notes, indexes, images ->
+                onPerformAction(action, notes, indexes, images) { pendingAction = null }
             }
         )
     }
@@ -644,8 +661,12 @@ private fun AgentActionSection(
 @Composable
 private fun AgentFollowUpComposer(
     value: String,
+    images: List<AgentSelectedImage>,
     enabled: Boolean,
     onValueChange: (String) -> Unit,
+    onImagesChange: (List<AgentSelectedImage>) -> Unit,
+    onCheckingChange: (Boolean) -> Unit,
+    checkingImages: Boolean,
     onSend: () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
@@ -666,9 +687,10 @@ private fun AgentFollowUpComposer(
                 minLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
+            AgentImagePicker(images, onImagesChange, enabled, onCheckingChange)
             Button(
                 onClick = onSend,
-                enabled = enabled && value.isNotBlank(),
+                enabled = enabled && !checkingImages && value.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Send")
@@ -757,6 +779,7 @@ private fun AgentMessageCard(message: AgentMessage) {
                 text = message.content,
                 style = MaterialTheme.typography.bodyMedium
             )
+            AgentSavedImages(message.attachments.orEmpty())
         }
     }
 }
@@ -983,16 +1006,22 @@ private fun SmallInfoChip(text: String) {
 @Composable
 private fun CreateAgentCardDialog(
     onDismiss: () -> Unit,
-    onCreate: (String, String) -> Unit
+    busy: Boolean,
+    error: String?,
+    onCreate: (String, String, List<AgentSelectedImage>) -> Unit
 ) {
     var title by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
+    var images by remember { mutableStateOf<List<AgentSelectedImage>>(emptyList()) }
+    var checkingImages by remember { mutableStateOf(false) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("Create Agent Card") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it.take(160) },
@@ -1007,18 +1036,19 @@ private fun CreateAgentCardDialog(
                     minLines = 5,
                     modifier = Modifier.fillMaxWidth()
                 )
+                AgentImagePicker(images, { images = it }, !busy, { checkingImages = it })
             }
         },
         confirmButton = {
             Button(
-                onClick = { onCreate(title, description) },
-                enabled = title.isNotBlank() && description.isNotBlank()
+                onClick = { onCreate(title, description, images) },
+                enabled = title.isNotBlank() && description.isNotBlank() && !busy && !checkingImages
             ) {
                 Text("Create")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
         }
     )
 }
@@ -1028,25 +1058,39 @@ private fun AgentActionDialog(
     action: String,
     card: AgentCardDetail,
     onDismiss: () -> Unit,
-    onConfirm: (String?, List<Int>?) -> Unit
+    busy: Boolean,
+    canSubmit: Boolean,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    error: String?,
+    onConfirm: (String?, List<Int>?, List<AgentSelectedImage>) -> Unit
 ) {
     var notes by rememberSaveable(action) { mutableStateOf("") }
+    var images by remember(action, card.id) { mutableStateOf<List<AgentSelectedImage>>(emptyList()) }
+    var checkingImages by remember(action, card.id) { mutableStateOf(false) }
     val selected = androidx.compose.runtime.remember(action, card.latestRun?.id) { mutableStateMapOf<Int, Boolean>() }
     val review = card.runs.firstOrNull { it.id == card.latestRun?.id }?.let { it.independentReview ?: it.resultMetadata.objectAt("independent_review") }
     val findings = review?.get("findings")?.takeIf { it.isJsonArray }?.asJsonArray
     val indexes = (0 until (findings?.size() ?: 0)).filter { selected[it] != false }
     val corrections = action == AgentActions.CONTINUE_CORRECTIONS
     val needsInstructions = action == AgentActions.RETURN_TO_IMPLEMENTATION
-    val valid = (!needsInstructions || notes.isNotBlank()) && (!corrections || indexes.isNotEmpty() &&
+    val valid = (!needsInstructions || notes.isNotBlank()) && (images.isEmpty() || notes.isNotBlank()) &&
+        (!corrections || indexes.isNotEmpty() &&
         (indexes.size == findings?.size() || notes.isNotBlank()))
     val destructive = AgentPresentation.isDestructiveAction(action)
     val actionLabel = AgentPresentation.actionLabel(action)
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(actionLabel) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!canSubmit) {
+                    Text(if (refreshing) "Refreshing card…" else "Refresh the card before retrying this action.",
+                        color = MaterialTheme.colorScheme.error)
+                    OutlinedButton(onClick = onRefresh, enabled = !busy && !refreshing) { Text("Refresh card") }
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Text(
                     text = if (needsInstructions) "Describe the fix required. A fresh deployment approval will be needed."
                     else if (action == AgentActions.RETRY_REVIEW) "Retry the frozen review candidate. Deployment still requires independent and human approval."
@@ -1070,15 +1114,19 @@ private fun AgentActionDialog(
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (action in setOf(AgentActions.RETRY, AgentActions.RETURN_TO_IMPLEMENTATION,
+                        AgentActions.CONTINUE_CORRECTIONS)) AgentImagePicker(images, { images = it }, !busy,
+                            { checkingImages = it })
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(notes.takeIf { it.isNotBlank() }, if (corrections) indexes else null) }, enabled = valid) {
+            Button(onClick = { onConfirm(notes.takeIf { it.isNotBlank() }, if (corrections) indexes else null, images) },
+                enabled = valid && canSubmit && !busy && !checkingImages) {
                 Text("Confirm")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Back") }
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Back") }
         }
     )
 }

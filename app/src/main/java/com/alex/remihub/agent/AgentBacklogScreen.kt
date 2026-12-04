@@ -164,6 +164,7 @@ fun AgentBacklogScreen(
                             }
                             Text("Updated ${item.updatedAt.take(10)}", style = MaterialTheme.typography.labelSmall)
                             Text(item.prompt, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            AgentSavedImages(item.attachments.orEmpty())
                             if (state.order == BacklogOrder.CUSTOM && state.items.size > 1) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     TextButton(onClick = { viewModel.move(item.id, -1) }, enabled = !state.busy && !state.loading && index > 0) {
@@ -212,9 +213,11 @@ private fun BacklogEditorForm(
     onCancel: () -> Unit
 ) {
     var priorityExpanded by remember { mutableStateOf(false) }
+    var checkingImages by remember(editor.id) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(if (editor.id == null) "New Backlog Item" else "Edit Backlog Item", style = MaterialTheme.typography.titleMedium)
+            if (editor.imageMode == "preserve") AgentSavedImages(editor.attachments)
             OutlinedTextField(
                 value = editor.title, onValueChange = { onChange(editor.copy(title = it)) },
                 label = { Text("Title") }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
@@ -240,8 +243,24 @@ private fun BacklogEditorForm(
                     }
                 }
             }
+            if (editor.id != null && editor.attachments.isNotEmpty()) {
+                Column {
+                    TextButton(onClick = { onChange(editor.copy(imageMode = "preserve", images = emptyList())) }, enabled = !busy) {
+                        Text("Keep saved images")
+                    }
+                    TextButton(onClick = { onChange(editor.copy(imageMode = "remove", images = emptyList())) }, enabled = !busy) {
+                        Text("Remove all saved images")
+                    }
+                }
+                Text("To change saved images, select a complete replacement set.")
+            }
+            if (editor.imageMode != "preserve" && editor.id != null) Text("Saved images will be replaced when you save.")
+            AgentImagePicker(images = editor.images, enabled = !busy, onCheckingChange = { checkingImages = it }, onChange = { selected ->
+                onChange(editor.copy(images = selected,
+                    imageMode = if (editor.id == null) "preserve" else if (selected.isEmpty()) "remove" else "replace"))
+            })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onSave, enabled = !busy && backlogWriteError(editor.title, editor.prompt) == null) {
+                Button(onClick = onSave, enabled = !busy && !checkingImages && backlogWriteError(editor.title, editor.prompt) == null) {
                     Text("Save to Backlog")
                 }
                 OutlinedButton(onClick = onCancel, enabled = !busy) { Text("Cancel") }

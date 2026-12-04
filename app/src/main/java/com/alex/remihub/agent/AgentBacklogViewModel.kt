@@ -11,10 +11,14 @@ data class BacklogEditor(
     val id: String? = null,
     val title: String = "",
     val prompt: String = "",
-    val priority: String = BacklogPriority.MEDIUM
+    val priority: String = BacklogPriority.MEDIUM,
+    val attachments: List<AgentAttachment> = emptyList(),
+    val images: List<AgentSelectedImage> = emptyList(),
+    val imageMode: String = "preserve"
 ) {
     companion object {
-        fun from(item: AgentBacklogItem) = BacklogEditor(item.id, item.title, item.prompt, item.priority)
+        fun from(item: AgentBacklogItem) = BacklogEditor(item.id, item.title, item.prompt, item.priority,
+            item.attachments.orEmpty())
     }
 }
 
@@ -91,7 +95,8 @@ class AgentBacklogViewModel(private val repository: AgentRepository = AgentRepos
         _uiState.value = _uiState.value.copy(busy = true, error = null)
         viewModelScope.launch {
             try {
-                repository.saveBacklogItem(editor.id, AgentBacklogWrite(editor.title, editor.prompt, editor.priority))
+                repository.saveBacklogItem(editor.id, AgentBacklogWrite(editor.title, editor.prompt, editor.priority),
+                    editor.images, editor.id != null && editor.imageMode != "preserve")
                 _uiState.value = _uiState.value.copy(editor = null, savedEditor = null)
                 refreshInternal()
             } catch (error: Throwable) {
