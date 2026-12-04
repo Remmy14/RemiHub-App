@@ -55,7 +55,7 @@ android {
             useSupportLibrary = true
         }
 
-        buildConfigField("String", "BASE_URL", "\"https://remillard.duckdns.org/\"")
+        buildConfigField("String", "BASE_URL", "\"https://hub.remillard.xyz/\"")
     }
 
     compileOptions {
