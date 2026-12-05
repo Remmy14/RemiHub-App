@@ -4,7 +4,8 @@ data class AuthenticatedUser(
     val id: String,
     val email: String,
     val display_name: String?,
-    val role: String
+    val role: String,
+    val modules: List<String>? = null
 )
 
 data class AuthenticatedUserResponse(

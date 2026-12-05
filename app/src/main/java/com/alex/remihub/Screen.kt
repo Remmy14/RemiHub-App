@@ -44,6 +44,7 @@ sealed class Screen(val route: String) {
             return "fitness?$InitialTabArg=weight"
         }
     }
+    object Challenges : Screen("fitness_challenges")
     object Vehicles : Screen("vehicles")
     object Weightlifting : Screen("weightlifting") {
         const val FitnessScheduledWorkoutIdArg = "fitness_scheduled_workout_id"

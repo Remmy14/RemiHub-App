@@ -52,6 +52,7 @@ import com.alex.remihub.finance.ManualAccountsListScreen
 import com.alex.remihub.finance.ManualAccountsViewModel
 import com.alex.remihub.fitness.FitnessActivityTab
 import com.alex.remihub.fitness.FitnessScreen
+import com.alex.remihub.challenges.ChallengeScreen
 import com.alex.remihub.notifications.NotificationRouting
 import com.alex.remihub.rhstorage.RhStorageStatusScreen
 import com.alex.remihub.spotify.SpotifyReviewScreen
@@ -167,6 +168,7 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
         ModuleConfig(Screen.KidsInvesting.route, "Kids Investing", R.drawable.kids_finance_icon, 11),
         ModuleConfig(Screen.Spotify.route, "Spotify", R.drawable.spotify_icon, 12),
         ModuleConfig(Screen.Fitness.route, "Fitness", R.drawable.fitness_icon, 13),
+        ModuleConfig(Screen.Challenges.route, "Fitness Challenges", R.drawable.challenges_icon, 19),
         ModuleConfig(Screen.Vehicles.route, "Vehicles", R.drawable.vehicles_icon, 14),
         ModuleConfig(Screen.Mead.route, "Mead", R.drawable.mead_icon, 15),
         ModuleConfig(Screen.BlueJackets.route, "Blue Jackets", R.drawable.blue_jackets_icon, 17),
@@ -192,8 +194,10 @@ fun RemiHubApp(
     val isAdmin = remember(authenticatedUser.role) {
         AgentAccessPolicy.isAdmin(authenticatedUser.role)
     }
-    val defaultModules = remember(isAdmin) {
-        defaultRemiHubModules(includeAgent = isAdmin)
+    val defaultModules = remember(isAdmin, authenticatedUser.modules) {
+        defaultRemiHubModules(includeAgent = isAdmin).filter { module ->
+            module.route != Screen.Challenges.route || isAdmin || authenticatedUser.modules?.contains("fitness_challenges") == true
+        }
     }
     var fitnessRefreshToken by remember { mutableStateOf(0) }
     var financeRefreshToken by remember { mutableStateOf(0) }
@@ -328,6 +332,7 @@ fun RemiHubApp(
                 refreshToken = fitnessRefreshToken
             )
         }
+        composable(Screen.Challenges.route) { ChallengeScreen(authenticatedUser) }
         composable(
             route = Screen.Fitness.RouteWithArgs,
             arguments = listOf(

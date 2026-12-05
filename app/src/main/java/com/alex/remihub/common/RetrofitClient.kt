@@ -11,6 +11,7 @@ import com.alex.remihub.autographs.AutographService
 import com.alex.remihub.autologin.AutoLoginService
 import com.alex.remihub.fieldwatch.FieldWatchService
 import com.alex.remihub.fitness.FitnessService
+import com.alex.remihub.challenges.ChallengeService
 import com.alex.remihub.finance.FinanceService
 import com.alex.remihub.kidsinvesting.KidsInvestingService
 import com.alex.remihub.mead.MeadService
@@ -66,6 +67,7 @@ object RetrofitClient {
     val plexServerService: PlexServerService by lazy { retrofit.create(PlexServerService::class.java) }
     val fieldWatchService: FieldWatchService by lazy { retrofit.create(FieldWatchService::class.java) }
     val fitnessService: FitnessService by lazy { retrofit.create(FitnessService::class.java) }
+    val challengeService: ChallengeService by lazy { retrofit.create(ChallengeService::class.java) }
     val autoLoginService: AutoLoginService by lazy { retrofit.create(AutoLoginService::class.java) }
     val notificationService: NotificationService by lazy { retrofit.create(NotificationService::class.java) }
     val appUpdateService: AppUpdateService by lazy { retrofit.create(AppUpdateService::class.java) }
