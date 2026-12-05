@@ -1,23 +1,35 @@
 package com.alex.remihub.challenges
 
+import android.app.DatePickerDialog
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.ImageLoader
 import coil.compose.AsyncImage
@@ -28,6 +40,7 @@ import com.alex.remihub.common.RetrofitClient
 import com.alex.remihub.settings.EnrolledUser
 import com.google.gson.JsonObject
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.math.BigDecimal
 import java.util.Locale
 
@@ -52,6 +65,25 @@ internal fun durationSeconds(hours: String, minutes: String, seconds: String): I
     return (h * 3600 + m * 60 + s).takeIf { h in 0..240 && m in 0..59 && s in 0..59 && it in 1..864000 }
 }
 private fun durationLabel(total: Int): String = if (total >= 3600) "%d:%02d:%02d".format(total / 3600, total % 3600 / 60, total % 60) else "%d:%02d".format(total / 60, total % 60)
+internal fun countdown(start: String, today: String): Long? = runCatching {
+    ChronoUnit.DAYS.between(LocalDate.parse(today), LocalDate.parse(start)).takeIf { it > 0 }
+}.getOrNull()
+internal fun combinedMiles(people: List<ChallengeParticipant>): Double = people.sumOf { it.totalMiles ?: 0.0 }
+internal fun groupEntriesByDate(entries: List<ChallengeEntry>): Map<String, List<ChallengeEntry>> = entries.groupBy { it.date }
+internal fun progressFraction(percent: Double?): Float = ((percent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
+internal fun paceLabel(miles: Double?, duration: Int?): String? =
+    if (miles != null && miles > 0 && duration != null && duration > 0) durationLabel((duration / miles).toInt()) + "/mi" else null
+private fun entryLabel(entry: ChallengeEntry) = entry.displayName?.takeIf { it.isNotBlank() } ?: entry.email
+
+@Composable private fun ChallengeDatePicker(value: String, onChange: (String) -> Unit, label: String) {
+    val context = LocalContext.current
+    OutlinedButton(onClick = {
+        val initial = runCatching { LocalDate.parse(value) }.getOrElse { LocalDate.now() }
+        DatePickerDialog(context, { _, year, month, day ->
+            onChange(LocalDate.of(year, month + 1, day).toString())
+        }, initial.year, initial.monthValue - 1, initial.dayOfMonth).show()
+    }) { Icon(Icons.Default.DateRange, null); Spacer(Modifier.width(8.dp)); Text("$label: $value") }
+}
 
 internal fun visibleChallengeUsers(users: List<EnrolledUser>, originalIds: Set<String>): List<EnrolledUser> =
     users.filter { it.isActive || it.id in originalIds }
@@ -124,12 +156,15 @@ fun ChallengeScreen(user: AuthenticatedUser, vm: ChallengeViewModel = viewModel(
     val state by vm.ui.collectAsState()
     var adminForm by remember { mutableStateOf(false) }
     LaunchedEffect(user.id) { vm.setUser(user.id); vm.refreshList(user.role == "admin") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Fitness Challenges", style = MaterialTheme.typography.headlineMedium)
-            TextButton(onClick = { vm.refreshList(user.role == "admin") }) { Text("Refresh") }
+            Column {
+                Text("Fitness Challenges", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("Move together. Make progress.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = { vm.refreshList(user.role == "admin") }) { Icon(Icons.Default.Refresh, "Refresh challenges") }
         }
-        if (user.role == "admin") Button(onClick = { adminForm = !adminForm }) { Text(if (adminForm) "Close editor" else "Create or manage challenge") }
+        if (user.role == "admin") TextButton(onClick = { adminForm = !adminForm }) { Text(if (adminForm) "Close editor" else "Create or manage challenge") }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         state.notice?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
         if (adminForm && user.role == "admin") ChallengeAdminForm(state.detail, state.users, state.busy, state.adminResetRevision, onSave = { body, ids, creating ->
@@ -145,26 +180,34 @@ fun ChallengeScreen(user: AuthenticatedUser, vm: ChallengeViewModel = viewModel(
         }
         if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (state.list.isEmpty() && !state.loading) Text("No challenges available yet.")
+        state.detail?.let { detail ->
+            ChallengeHero(detail, user.id)
+            detail.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            detail.activityDescription?.takeIf { it.isNotBlank() }?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
         listOf("active", "upcoming", "completed").forEach { status ->
             val rows = state.list.filter { it.status == status }
             if (rows.isNotEmpty()) {
-                Text(status.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleLarge)
-                rows.forEach { item ->
-                    OutlinedCard(onClick = { vm.select(item.id); adminForm = false }, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(item.name, style = MaterialTheme.typography.titleMedium)
-                            Text("${item.startDate} to ${item.deadline} · ${typeLabel(item)}")
+                Text(status.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { rows.forEach { item ->
+                    val selected = item.id == state.selectedId
+                    Surface(onClick = { vm.select(item.id); adminForm = false }, modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
+                        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(challengeIcon(item), null, tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f)) {
+                                Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(if (selected) typeLabel(item) else "${item.startDate} – ${item.deadline}", style = MaterialTheme.typography.bodySmall)
+                                if (status == "upcoming") countdown(item.startDate, item.today)?.let { Text("Starts in $it ${if (it == 1L) "day" else "days"}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
+                            }
+                            if (selected) Icon(Icons.Default.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
-                }
+                } }
             }
         }
         state.detail?.let { detail ->
-            HorizontalDivider()
-            Text(detail.name, style = MaterialTheme.typography.headlineSmall)
-            Text("${detail.startDate} to ${detail.deadline} · ${typeLabel(detail)}")
-            detail.description?.let { Text(it) }
-            detail.activityDescription?.let { Text(it) }
             if (detail.type == WEIGHT) WeightPanel(detail, state.history, user.id, state.busy, state.pendingPhotos != null, state.savedRecordRevision, vm)
             else ActivityPanel(detail, state.entries, user.id, state.busy, state.pendingPhotos != null, state.savedRecordRevision, vm)
         }
@@ -177,6 +220,87 @@ private fun typeLabel(item: Challenge): String = when (item.type) {
     else -> "Private check-ins · opt-in ranking"
 }
 
+private fun challengeIcon(item: Challenge) = when (item.type) {
+    DISTANCE -> Icons.Default.DirectionsRun
+    WEEKLY -> Icons.Default.FitnessCenter
+    else -> Icons.Default.Favorite
+}
+
+@Composable private fun ChallengeHero(challenge: Challenge, userId: String) {
+    val accent = when (challenge.type) {
+        DISTANCE -> MaterialTheme.colorScheme.primary
+        WEEKLY -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.secondary
+    }
+    val mine = challenge.participants.firstOrNull { it.userId == userId }
+    Card(colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = .12f)),
+        shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(shape = CircleShape, color = accent.copy(alpha = .18f)) {
+                    Icon(challengeIcon(challenge), null, modifier = Modifier.padding(12.dp).size(28.dp), tint = accent)
+                }
+                Column {
+                    Text(challenge.status.replaceFirstChar { it.uppercase() } + " challenge",
+                        style = MaterialTheme.typography.labelLarge, color = accent)
+                    Text(challenge.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                }
+            }
+            Text("${challenge.startDate} – ${challenge.deadline}" +
+                if (challenge.type == DISTANCE) " · ${challenge.activity ?: "Distance"}" else "",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (challenge.status == "upcoming") countdown(challenge.startDate, challenge.today)?.let {
+                Text("Starts in $it ${if (it == 1L) "day" else "days"}", style = MaterialTheme.typography.titleMedium, color = accent)
+            }
+            if (challenge.type == DISTANCE && mine != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    val target = progressFraction(mine.percentComplete)
+                    val animated by animateFloatAsState(targetValue = target, animationSpec = tween(600), label = "Challenge progress")
+                    Box(Modifier.size(128.dp), contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            drawArc(accent.copy(alpha = .17f), 0f, 360f, false, style = Stroke(14.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                            drawArc(accent, -90f, 360f * animated, false, style = Stroke(14.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("${number(mine.percentComplete)}%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("complete", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${number(mine.totalMiles)} mi", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("of ${number(challenge.targetMiles)} mi target")
+                        Text("${number(mine.remainingMiles)} mi remaining", color = accent)
+                        Text(mine.dailyMilesNeeded?.let { "${number(it)} mi/day needed" } ?: "Deadline passed",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            } else if (challenge.type == WEEKLY && mine != null) {
+                mine.currentWeek?.let { week ->
+                    Text("This week: ${week.count} of ${week.required} workouts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    RoundedProgress(progressFraction(week.percent), accent)
+                }
+            } else if (challenge.type == WEIGHT) {
+                Text("Private check-ins · opt-in ranking", color = accent)
+            }
+        }
+    }
+}
+
+@Composable private fun RoundedProgress(progress: Float, color: Color) {
+    val animated by animateFloatAsState(targetValue = progress, animationSpec = tween(500), label = "Participant progress")
+    Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(color.copy(alpha = .15f))) {
+        Box(Modifier.fillMaxWidth(animated).fillMaxHeight().clip(CircleShape).background(color))
+    }
+}
+
+@Composable private fun InitialAvatar(label: String, index: Int) {
+    val palette = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.secondary)
+    val color = palette[index % palette.size]
+    Box(Modifier.size(42.dp).clip(CircleShape).background(color.copy(alpha = .19f)), contentAlignment = Alignment.Center) {
+        Text(label.trim().firstOrNull()?.uppercase() ?: "?", color = color, fontWeight = FontWeight.Bold)
+    }
+}
+
 @Composable private fun ChallengePhotoView(photo: ChallengePhoto) {
     val context = LocalContext.current
     val loader = remember { ImageLoader.Builder(context).okHttpClient(RetrofitClient.okHttpClient).build() }
@@ -185,56 +309,138 @@ private fun typeLabel(item: Challenge): String = when (item.type) {
     val request = remember(url) { ImageRequest.Builder(context).data(RetrofitClient.BASE_URL.trimEnd('/') + url)
         .memoryCachePolicy(CachePolicy.DISABLED).diskCachePolicy(CachePolicy.DISABLED).build() }
     AsyncImage(model = request, imageLoader = loader, contentDescription = "Challenge photo; tap to enlarge",
-        modifier = Modifier.size(if (large) 260.dp else 84.dp).clickable { large = !large }, contentScale = ContentScale.Fit)
+        modifier = Modifier.size(if (large) 260.dp else 112.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable { large = !large }, contentScale = if (large) ContentScale.Fit else ContentScale.Crop)
 }
 
-@Composable private fun ParticipantProgress(challenge: Challenge) {
+@Composable private fun ParticipantProgress(challenge: Challenge, userId: String) {
     if (challenge.type == WEIGHT) return
-    Text("Participants", style = MaterialTheme.typography.titleMedium)
-    challenge.participants.forEach { person ->
-        OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-            Text(person.label, style = MaterialTheme.typography.titleSmall)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("Participants", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        if (challenge.type == DISTANCE) Text("${number(combinedMiles(challenge.participants))} mi together",
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    }
+    challenge.participants.forEachIndexed { index, person ->
+        val mine = person.userId == userId
+        val accent = if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (mine) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)),
+            shape = RoundedCornerShape(18.dp)) { Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                InitialAvatar(person.label, index)
+                Column(Modifier.weight(1f)) {
+                    Text(person.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    if (mine) Text("You", style = MaterialTheme.typography.labelMedium, color = accent)
+                }
+                if (challenge.type == DISTANCE) Text("${number(person.totalMiles)} mi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                else Text("${person.totalWorkouts ?: 0}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
             if (challenge.type == DISTANCE) {
-                Text("${number(person.totalMiles)} mi · ${number(person.percentComplete)}% complete")
-                Text("${number(person.remainingMiles)} mi remaining · ${person.dailyMilesNeeded?.let { number(it) + " mi/day needed" } ?: "Deadline passed"}")
-                LinearProgressIndicator(progress = ((person.percentComplete ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f), modifier = Modifier.fillMaxWidth())
+                RoundedProgress(progressFraction(person.percentComplete), accent)
+                Text("${number(person.percentComplete)}% complete · ${number(person.remainingMiles)} mi remaining",
+                    style = MaterialTheme.typography.bodySmall)
+                Text(person.dailyMilesNeeded?.let { "${number(it)} mi/day needed" } ?: "Deadline passed",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 Text("${person.totalWorkouts ?: 0} total workouts")
-                person.currentWeek?.let { Text("This week: ${it.count}/${it.required} (${it.eligibleStart}–${it.eligibleEnd})") }
-                Text("${person.successfulWeeks ?: 0}/${person.completedWeeks ?: 0} successful weeks · ${number(person.successPercentage)}% · streak ${person.currentStreak ?: 0} (longest ${person.longestStreak ?: 0})")
+                person.currentWeek?.let {
+                    Text("This week: ${it.count}/${it.required} (${it.eligibleStart}–${it.eligibleEnd})")
+                    RoundedProgress(progressFraction(it.percent), accent)
+                }
+                Text("${person.successfulWeeks ?: 0}/${person.completedWeeks ?: 0} successful weeks · ${number(person.successPercentage)}% · streak ${person.currentStreak ?: 0} (longest ${person.longestStreak ?: 0})", style = MaterialTheme.typography.bodySmall)
                 person.weeklyResults.forEach { Text("${it.eligibleStart}–${it.eligibleEnd}: ${it.count}/${it.required} ${if (it.successful) "✓" else "Not met"}") }
             }
         } }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun ActivityPanel(detail: Challenge, entries: List<ChallengeEntry>, userId: String, busy: Boolean, pendingPhotos: Boolean, saveRevision: Long, vm: ChallengeViewModel) {
-    ParticipantProgress(detail)
+    ParticipantProgress(detail, userId)
     var editing by remember(detail.id) { mutableStateOf<ChallengeEntry?>(null) }
-    LaunchedEffect(detail.id, saveRevision) { if (saveRevision > 0) editing = null }
-    if (detail.participants.any { it.userId == userId } && !(detail.type == WEEKLY && detail.status == "upcoming"))
-        EntryForm(detail, editing, busy, pendingPhotos, saveRevision, vm, onDone = { editing = null })
-    Text("Activity history", style = MaterialTheme.typography.titleLarge)
-    if (entries.isEmpty()) Text("No activities logged yet.")
-    entries.forEach { entry ->
-        var confirm by remember(entry.id) { mutableStateOf(false) }
-        OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(entry.displayName ?: entry.email, style = MaterialTheme.typography.titleMedium)
-            Text("${entry.date} · ${entry.miles?.let { number(it) + " mi" } ?: "Workout"}${entry.durationSeconds?.let { " · ${durationLabel(it)}" } ?: ""}${if (entry.miles != null && entry.miles > 0 && entry.durationSeconds != null) " · ${durationLabel((entry.durationSeconds / entry.miles).toInt())}/mi" else ""}")
-            entry.workoutDetails?.let { Text(it) }; entry.notes?.let { Text(it) }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { entry.photos.forEach { ChallengePhotoView(it) } }
-            if (entry.userId == userId) {
-                TextButton(onClick = { editing = entry }) { Text("Edit") }
-                entry.photos.forEach { photo ->
-                    var removePhoto by remember(photo.id) { mutableStateOf(false) }
-                    TextButton(onClick = { if (removePhoto) { vm.mutate { repo, id -> repo.deleteEntryPhoto(id, entry.id, photo.id) }; removePhoto = false } else removePhoto = true }, enabled = !busy) { Text(if (removePhoto) "Confirm remove photo" else "Remove photo") }
-                }
-                if (confirm) Row { TextButton(onClick = { vm.mutate { repo, id -> repo.deleteEntry(id, entry.id) }; confirm = false }, enabled = !busy) { Text("Confirm delete") }; TextButton(onClick = { confirm = false }) { Text("Cancel") } }
-                else TextButton(onClick = { confirm = true }) { Text("Delete activity and photos") }
+    var sheetOpen by remember(detail.id) { mutableStateOf(false) }
+    LaunchedEffect(detail.id, saveRevision) {
+        if (saveRevision > 0) { editing = null; sheetOpen = false }
+    }
+    if (detail.participants.any { it.userId == userId } && !(detail.type == WEEKLY && detail.status == "upcoming")) {
+        Button(onClick = { editing = null; sheetOpen = true }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
+            enabled = !busy && !pendingPhotos) {
+            Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Log activity")
+        }
+    }
+    if (sheetOpen) {
+        ModalBottomSheet(onDismissRequest = { if (!busy) { sheetOpen = false; editing = null } }) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+                EntryForm(detail, editing, busy, pendingPhotos, saveRevision, vm, onDone = { sheetOpen = false; editing = null })
+                Spacer(Modifier.height(24.dp))
             }
-        } }
+        }
+    }
+    Text("Activity history", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    if (entries.isEmpty()) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.DirectionsRun, null, tint = MaterialTheme.colorScheme.primary)
+                Text("No activities logged yet.", style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+    groupEntriesByDate(entries).forEach { (date, group) ->
+        Text(date, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        group.forEach { entry ->
+            ActivityFeedItem(entry, userId, busy, onEdit = { editing = entry; sheetOpen = true }, vm = vm)
+        }
     }
     if (entries.isNotEmpty() && entries.size % 50 == 0) TextButton(onClick = { vm.more() }, enabled = !busy) { Text("Load more") }
+}
+
+@Composable private fun ActivityFeedItem(entry: ChallengeEntry, userId: String, busy: Boolean, onEdit: () -> Unit, vm: ChallengeViewModel) {
+    var menuOpen by remember(entry.id) { mutableStateOf(false) }
+    var confirmDelete by remember(entry.id) { mutableStateOf(false) }
+    var confirmPhoto by remember(entry.id) { mutableStateOf<ChallengePhoto?>(null) }
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)),
+        shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                InitialAvatar(entryLabel(entry), entryLabel(entry).hashCode().and(Int.MAX_VALUE))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(entryLabel(entry), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    if (entry.userId == userId) Text("You", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                if (entry.userId == userId) {
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Activity actions") }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("Edit activity") }, onClick = { menuOpen = false; onEdit() })
+                            entry.photos.forEachIndexed { index, photo ->
+                                DropdownMenuItem(text = { Text("Remove photo ${index + 1}") }, onClick = { menuOpen = false; confirmPhoto = photo }, enabled = !busy)
+                            }
+                            DropdownMenuItem(text = { Text("Delete activity and photos") }, onClick = { menuOpen = false; confirmDelete = true }, enabled = !busy)
+                        }
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(entry.miles?.let { "${number(it)} mi" } ?: "Workout", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    entry.durationSeconds?.let { Text("Duration ${durationLabel(it)}", style = MaterialTheme.typography.bodyMedium) }
+                    paceLabel(entry.miles, entry.durationSeconds)?.let { Text("Pace $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+                }
+            }
+            entry.workoutDetails?.let { Text(it) }; entry.notes?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (entry.photos.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                entry.photos.forEach { ChallengePhotoView(it) }
+            }
+        }
+    }
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete activity?") },
+        text = { Text("This also deletes its photos.") },
+        confirmButton = { TextButton(onClick = { vm.mutate { repo, id -> repo.deleteEntry(id, entry.id) }; confirmDelete = false }, enabled = !busy) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
+    confirmPhoto?.let { photo -> AlertDialog(onDismissRequest = { confirmPhoto = null }, title = { Text("Remove photo?") },
+        confirmButton = { TextButton(onClick = { vm.mutate { repo, id -> repo.deleteEntryPhoto(id, entry.id, photo.id) }; confirmPhoto = null }, enabled = !busy) { Text("Remove") } },
+        dismissButton = { TextButton(onClick = { confirmPhoto = null }) { Text("Cancel") } })
+    }
 }
 
 @Composable private fun EntryForm(detail: Challenge, editing: ChallengeEntry?, busy: Boolean, pendingPhotos: Boolean, saveRevision: Long, vm: ChallengeViewModel, onDone: () -> Unit) {
@@ -252,9 +458,9 @@ private fun typeLabel(item: Challenge): String = when (item.type) {
     val valid = validDate(date, detail.startDate, if (detail.type == WEEKLY) minOf(detail.today, detail.deadline) else detail.deadline) &&
         (detail.type != DISTANCE || parsedDecimal(miles, 100000.0) != null) &&
         (listOf(hours, minutes, seconds).all { it.isBlank() } || duration != null) && notes.length <= 4000 && details.length <= 4000
-    OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(if (editing == null) "Log activity" else "Edit activity", style = MaterialTheme.typography.titleLarge)
-        OutlinedTextField(date, { date = it }, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true)
+        ChallengeDatePicker(date, { date = it }, "Activity date")
         if (detail.type == DISTANCE) OutlinedTextField(miles, { miles = it }, label = { Text("Distance (miles)") }, singleLine = true)
         if (detail.type == WEEKLY) OutlinedTextField(details, { details = it }, label = { Text("Workout details (optional)") })
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -271,9 +477,9 @@ private fun typeLabel(item: Challenge): String = when (item.type) {
             val body = challengeBody(*fields.toTypedArray())
             vm.saveEntry(body, editing?.id, photos, context.contentResolver)
         }, enabled = valid && !busy && !pendingPhotos) { Text("Save activity") }
-            if (editing != null) TextButton(onClick = onDone) { Text("Cancel") }
+            TextButton(onClick = onDone, enabled = !busy) { Text("Cancel") }
         }
-    } }
+    }
 }
 
 @Composable private fun WeightPanel(detail: Challenge, history: WeightHistory?, userId: String, busy: Boolean, pendingPhotos: Boolean, saveRevision: Long, vm: ChallengeViewModel) {

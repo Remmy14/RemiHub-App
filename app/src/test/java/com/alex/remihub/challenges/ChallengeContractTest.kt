@@ -58,4 +58,26 @@ class ChallengeContractTest {
         val visible = visibleChallengeUsers(listOf(user("active", true), user("existing", false), user("other", false)), setOf("existing"))
         assertEquals(listOf("active", "existing"), visible.map { it.id })
     }
+
+    @Test fun challengePresentationUsesAuthorizedTotalsAndServerDate() {
+        val people = listOf(
+            ChallengeParticipant("a", "Alex", "a@example.com", totalMiles = 12.25),
+            ChallengeParticipant("b", null, "b@example.com", totalMiles = 3.5)
+        )
+        assertEquals(15.75, combinedMiles(people), 0.0)
+        assertEquals("b@example.com", people[1].label)
+        assertEquals(2L, countdown("2026-12-07", "2026-12-05"))
+        assertNull(countdown("2026-12-05", "2026-12-05"))
+        assertEquals(1f, progressFraction(120.0), 0f)
+        assertEquals(0f, progressFraction(null), 0f)
+        assertEquals("8:00/mi", paceLabel(3.0, 1440))
+        assertNull(paceLabel(0.0, 1440))
+        val entries = listOf(
+            ChallengeEntry("new", "a", "Alex", "a@example.com", "2026-12-05", 3.0, null, 1440, null),
+            ChallengeEntry("same", "b", null, "b@example.com", "2026-12-05", 1.0, null, null, null),
+            ChallengeEntry("old", "a", "Alex", "a@example.com", "2026-12-04", 2.0, null, null, null)
+        )
+        assertEquals(listOf("2026-12-05", "2026-12-04"), groupEntriesByDate(entries).keys.toList())
+        assertEquals(listOf("new", "same"), groupEntriesByDate(entries).getValue("2026-12-05").map { it.id })
+    }
 }

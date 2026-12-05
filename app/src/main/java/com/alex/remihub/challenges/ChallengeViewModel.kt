@@ -50,7 +50,10 @@ class ChallengeViewModel(
             val rows = repo.list()
             state.update { it.copy(list = rows, loading = false) }
             if (admin) loadUsers()
-            val id = state.value.selectedId ?: rows.firstOrNull { it.status == "active" }?.id
+            val id = state.value.selectedId?.takeIf { selected -> rows.any { it.id == selected } }
+                ?: rows.firstOrNull { it.status == "active" }?.id
+                ?: rows.firstOrNull { it.status == "upcoming" }?.id
+                ?: rows.firstOrNull()?.id
             if (id != null && rows.any { it.id == id }) select(id)
             else if (state.value.selectedId != null) state.update { it.copy(selectedId = null, detail = null, entries = emptyList(), history = null) }
         } catch (cancel: CancellationException) { throw cancel }
