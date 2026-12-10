@@ -66,10 +66,116 @@ class AdventuresContractTest {
         assertEquals("undecided", rating.wouldReturn)
     }
 
+    @Test fun stayContractKeepsIndependentDatesReservationAndHookups() {
+        val stay = Gson().fromJson("""{"id":"stay-2","trip_id":"trip-1","campground_id":"camp-2",
+            "campground_name":"Pine Ridge","arrival_date":"2027-06-02","departure_date":"2027-06-05",
+            "confirmation_number":"R-22","campsite_number":"B7","electricity":"30A",
+            "water_hookup":false,"sewer_hookup":null}""", CampgroundStay::class.java)
+        assertEquals("2027-06-02", stay.arrivalDate)
+        assertEquals("R-22", stay.confirmationNumber)
+        assertEquals("B7", stay.campsiteNumber)
+        assertEquals("30A", stay.electricity)
+        assertEquals(false, stay.waterHookup)
+        assertNull(stay.sewerHookup)
+    }
+
+    @Test fun moveDayAndTripPatchKeepStayDetailsIndependent() {
+        val first = CampgroundStay(campgroundId = "a", campgroundName = "Lake", arrivalDate = "2027-06-01", departureDate = "2027-06-02")
+        val second = CampgroundStay(campgroundId = "b", campgroundName = "Pines", arrivalDate = "2027-06-02", departureDate = "2027-06-05")
+        assertEquals("Move day 2027-06-02: check out of Lake and check in at Pines", stayMoveLabel(first, second))
+        assertTrue(stayMoveLabel(first, second.copy(arrivalDate = "2027-06-04"))!!.contains("check out 2027-06-02; check in 2027-06-04"))
+        assertNull(stayMoveLabel(first, second.copy(campgroundId = "a")))
+        val trip = tripEditBody(" Summer ", "", "", "2027-06-01", "2027-06-05", "Booked", "")
+        assertEquals("Summer", trip.get("title").asString)
+        for (field in listOf("campground_id", "campsite_number", "confirmation_number", "electricity", "water_hookup"))
+            assertFalse("Trip PATCH must not edit $field", trip.has(field))
+    }
+
+    @Test fun summariesNameEveryStayWithoutChangingTripDates() {
+        val trip = Trip(id = "trip-1", destination = "Mountain loop", campgroundName = "Lake",
+            arrivalDate = "2027-06-01", departureDate = "2027-06-05", nights = 4)
+        val stays = listOf(CampgroundStay(id = "one", campgroundName = "Lake"),
+            CampgroundStay(id = "two", campgroundName = "Pines"))
+        assertEquals("First campground: Lake", campgroundSummary(trip, null))
+        assertEquals("Lake", campgroundSummary(trip, stays.take(1)))
+        assertEquals("2 stays: Lake → Pines", campgroundSummary(trip, stays))
+        assertEquals("2027-06-01 – 2027-06-05", tripDateLabel(trip.arrivalDate, trip.departureDate))
+        assertEquals(4, trip.nights)
+    }
+
+    @Test fun onlyReservationOnlyHistoricalTripsUseLegacyReservationEditor() {
+        val historical = Trip(id = "old-trip", confirmationNumber = "R-42", campsiteNumber = "B7")
+        assertTrue(canEditLegacyReservation(historical, staysLoaded = true, stays = emptyList()))
+        assertTrue(canEditLegacyReservation(Trip(id = "old-trip", checkInTime = "14:00"),
+            staysLoaded = true, stays = emptyList()))
+        assertTrue(canEditLegacyReservation(Trip(id = "old-trip", waterHookup = false),
+            staysLoaded = true, stays = emptyList()))
+        assertTrue(canEditLegacyReservation(Trip(id = "old-trip", siteLengthFeet = 35.0),
+            staysLoaded = true, stays = emptyList()))
+        assertTrue(canEditLegacyReservation(Trip(id = "old-trip", accessNotes = "Gate code"),
+            staysLoaded = true, stays = emptyList()))
+        assertFalse(canEditLegacyReservation(historical, staysLoaded = false, stays = emptyList()))
+        assertFalse(canEditLegacyReservation(historical, staysLoaded = true,
+            stays = listOf(CampgroundStay(id = "stay-1"))))
+        assertFalse(canEditLegacyReservation(historical.copy(campgroundId = "camp-1"),
+            staysLoaded = true, stays = emptyList()))
+        assertFalse(canEditLegacyReservation(Trip(id = "no-reservation"),
+            staysLoaded = true, stays = emptyList()))
+    }
+
+    @Test fun retainedHistoricalReservationDetailsRemainVisibleAfterAddingStay() {
+        val historical = Trip(id = "old-trip", checkInTime = "14:00", waterHookup = false)
+        val stays = listOf(CampgroundStay(id = "stay-1", tripId = historical.id))
+        assertTrue(hasLegacyReservationDetails(historical))
+        assertFalse(canEditLegacyReservation(historical, staysLoaded = true, stays = stays))
+        assertFalse(hasLegacyReservationDetails(historical.copy(campgroundId = "camp-1")))
+        assertFalse(hasLegacyReservationDetails(Trip(id = "no-reservation")))
+    }
+
+    @Test fun stayRoutesPageByOffsetAndAllowRepeatedTripVisits() = runBlocking {
+        val paths = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            paths += request.method + " " + request.url.encodedPath + "?" + request.url.encodedQuery
+            val body = when {
+                request.url.encodedPath.endsWith("/stays") -> {
+                    val offset = request.url.queryParameter("offset")?.toIntOrNull() ?: 0
+                    """{"success":true,"data":{"items":[{"id":"stay-${offset + 1}","trip_id":"trip-1",
+                        "campground_id":"camp-${offset + 1}","campground_name":"Camp ${offset + 1}"}],
+                        "total":2,"limit":1,"offset":$offset}}"""
+                }
+                request.url.encodedPath.endsWith("/stay-visits") ->
+                    """{"success":true,"data":{"visits":{"items":[
+                        {"trip":{"id":"trip-1"},"stay":{"id":"stay-1"},"rating":null},
+                        {"trip":{"id":"trip-1"},"stay":{"id":"stay-2"},"rating":{"overall":5}}],
+                        "total":2,"limit":50,"offset":0},"overall_average":5,"overall_recorded_count":1}}"""
+                else -> """{"success":true,"data":{"overall":4}}"""
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(body.toResponseBody()).build()
+        }.build()
+        val service = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
+            .addConverterFactory(GsonConverterFactory.create()).build().create(AdventuresService::class.java)
+        val repository = AdventuresRepository(service)
+        assertEquals(listOf("stay-1", "stay-2"), repository.allStays("trip-1").map { it.id })
+        assertTrue(paths[0].contains("/trips/trip-1/stays?"))
+        assertTrue(paths[1].contains("offset=1"))
+        val visits = repository.stayVisits("camp-1")
+        assertEquals(listOf("stay-1", "stay-2"), visits.visits.items.map { it.stay.id })
+        assertEquals(listOf("trip-1", "trip-1"), visits.visits.items.map { it.trip.id })
+        assertEquals(5, visits.visits.items[1].rating?.overall)
+        assertEquals(4, repository.stayRating("trip-1", "stay-2")?.overall)
+        assertTrue(paths.last().contains("/trips/trip-1/stays/stay-2/rating"))
+    }
+
     @Test fun switchingTripsClearsPrivateDataAndRejectsLatePhotoResults() {
         val photo = Photo("photo-a", "trip-a", "camp.jpg", "image/jpeg", 100, null,
             false, 0, "", "", false, "/thumb", "/original")
         val first = AdventuresUiState(detailId = "trip-a", trip = Trip(id = "trip-a"),
+            stays = listOf(CampgroundStay(id = "stay-a", tripId = "trip-a")), staysLoaded = true,
+            stayError = "Cannot load stays",
+            stayRatings = mapOf("stay-a" to Rating(overall = 5)),
+            stayRatingError = "Cannot load rating",
             tripCampground = Campground(id = "camp-a", address = "123 Pine Rd"),
             photos = listOf(photo), photosTotal = 1, activities = listOf(Activity(id = "activity-a")),
             checklist = Checklist(true, emptyList(), 0, 0, 0),
@@ -77,6 +183,11 @@ class AdventuresContractTest {
 
         val second = first.selectTrip("trip-b")
         assertNull(second.trip)
+        assertTrue(second.stays.isEmpty())
+        assertFalse(second.staysLoaded)
+        assertNull(second.stayError)
+        assertTrue(second.stayRatings.isEmpty())
+        assertNull(second.stayRatingError)
         assertNull(second.tripCampground)
         assertTrue(second.photos.isEmpty())
         assertEquals(0, second.photosTotal)
@@ -160,8 +271,8 @@ class AdventuresContractTest {
     }
 
     @Test fun oldVisitPageCannotReplaceAnotherCampgroundsVisits() {
-        val old = CampgroundVisits(Page(listOf(Visit(Trip(id = "old"), null)), 2, 50, 0), null, 0)
-        val next = CampgroundVisits(Page(listOf(Visit(Trip(id = "later"), null)), 2, 50, 1), null, 0)
+        val old = CampgroundStayVisits(Page(listOf(StayVisit(Trip(id = "old"), CampgroundStay(id = "stay-1"), null)), 2, 50, 0), null, 0)
+        val next = CampgroundStayVisits(Page(listOf(StayVisit(Trip(id = "later"), CampgroundStay(id = "stay-2"), null)), 2, 50, 1), null, 0)
         val current = AdventuresUiState(campground = Campground(id = "new"), visits = old)
         assertEquals(current, current.appendVisits("old", old, next))
         assertEquals(2, current.appendVisits("new", old, next).visits?.visits?.items?.size)

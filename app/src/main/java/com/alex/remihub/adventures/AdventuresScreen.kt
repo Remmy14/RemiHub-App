@@ -169,17 +169,29 @@ internal fun PrivatePhoto(
     }
 }
 
+internal fun campgroundSummary(trip: Trip, stays: List<CampgroundStay>?): String? = when {
+    stays == null -> trip.campgroundName?.let { "First campground: $it" }
+    stays.isEmpty() -> null
+    stays.size == 1 -> stays.single().campgroundName
+    else -> "${stays.size} stays: ${stays.joinToString(" → ") { it.campgroundName }}"
+}
+
 @Composable
-internal fun TripCard(trip: Trip, onClick: () -> Unit) {
+internal fun TripCard(trip: Trip, model: AdventuresViewModel? = null,
+    stays: List<CampgroundStay>? = null, onClick: () -> Unit) {
+    LaunchedEffect(model, trip.id, stays) { if (model != null && stays == null) model.loadSummaryStays(trip.id) }
     ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PrivatePhoto(trip.coverPhotoId?.let { "/adventures/trips/${trip.id}/photos/$it/thumbnail" },
                 trip.title, Modifier.size(92.dp))
             Column(Modifier.weight(1f).padding(12.dp)) {
                 Text(trip.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(trip.campgroundName ?: trip.destination ?: "Destination open", maxLines = 1)
+                trip.destination?.let { Text(it, maxLines = 1) }
+                val campgroundText = campgroundSummary(trip, stays)
+                if (campgroundText != null) Text(campgroundText)
+                else if (trip.destination == null) Text("Destination open")
                 Text(tripDateLabel(trip.arrivalDate, trip.departureDate), style = MaterialTheme.typography.bodySmall)
-                Text(listOfNotNull(trip.state, trip.nights?.let { "$it nights" }, trip.reservationStatus).joinToString(" · "),
+                Text(listOfNotNull(trip.state, trip.nights?.let { "$it nights" }).joinToString(" · "),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
@@ -208,21 +220,26 @@ private fun DashboardScreen(state: AdventuresUiState, model: AdventuresViewModel
             val focus = data.active.firstOrNull() ?: data.nextTrip
             item {
                 if (focus == null) EmptyState("Where to next?", "Add a trip to begin planning.", onAdd)
-                else ElevatedCard(onClick = { model.showTrip(focus.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Column {
-                        PrivatePhoto(focus.coverPhotoId?.let { "/adventures/trips/${focus.id}/photos/$it/thumbnail" },
-                            focus.title, Modifier.fillMaxWidth().height(180.dp))
-                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(if (focus.classification == "active") "YOUR ADVENTURE IS UNDERWAY" else "YOUR NEXT ADVENTURE",
-                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                            Text(focus.title, style = MaterialTheme.typography.headlineMedium)
-                            Text(if (focus.classification == "active") "Trip day ${focus.tripDay ?: 1}"
-                                else "${focus.daysUntilArrival ?: 0} DAYS TO GO", style = MaterialTheme.typography.displaySmall,
-                                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text(listOfNotNull(focus.campgroundName ?: focus.destination,
-                                tripDateLabel(focus.arrivalDate, focus.departureDate),
-                                focus.nights?.let { "$it nights" }, focus.reservationStatus).joinToString(" · "))
-                            Text("View trip →", color = MaterialTheme.colorScheme.primary)
+                else {
+                    val focusStays = state.summaryStays[focus.id]
+                    LaunchedEffect(focus.id, focusStays) { if (focusStays == null) model.loadSummaryStays(focus.id) }
+                    ElevatedCard(onClick = { model.showTrip(focus.id) }, modifier = Modifier.fillMaxWidth()) {
+                        Column {
+                            PrivatePhoto(focus.coverPhotoId?.let { "/adventures/trips/${focus.id}/photos/$it/thumbnail" },
+                                focus.title, Modifier.fillMaxWidth().height(180.dp))
+                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(if (focus.classification == "active") "YOUR ADVENTURE IS UNDERWAY" else "YOUR NEXT ADVENTURE",
+                                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                Text(focus.title, style = MaterialTheme.typography.headlineMedium)
+                                Text(if (focus.classification == "active") "Trip day ${focus.tripDay ?: 1}"
+                                    else "${focus.daysUntilArrival ?: 0} DAYS TO GO", style = MaterialTheme.typography.displaySmall,
+                                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                focus.destination?.let { Text(it) }
+                                campgroundSummary(focus, focusStays)?.let { Text(it) }
+                                Text(listOfNotNull(tripDateLabel(focus.arrivalDate, focus.departureDate),
+                                    focus.nights?.let { "$it nights" }).joinToString(" · "))
+                                Text("View trip →", color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
@@ -232,9 +249,9 @@ private fun DashboardScreen(state: AdventuresUiState, model: AdventuresViewModel
                 Text("${s.totalPlanned} planned  ·  ${s.upcoming} upcoming  ·  ${s.completed} completed\n" +
                     "${s.plannedNights} planned nights  ·  ${s.completedNights} completed nights  ·  ${s.distinctVisitedCampgrounds} campgrounds visited")
             }
-            if (data.active.isNotEmpty()) { item { Text("In progress", style = MaterialTheme.typography.titleLarge) }; items(data.active, key = { "active${it.id}" }) { TripCard(it) { model.showTrip(it.id) } } }
+            if (data.active.isNotEmpty()) { item { Text("In progress", style = MaterialTheme.typography.titleLarge) }; items(data.active, key = { "active${it.id}" }) { trip -> TripCard(trip, model, state.summaryStays[trip.id]) { model.showTrip(trip.id) } } }
             item { Text("Coming up", style = MaterialTheme.typography.titleLarge) }
-            items(data.upcoming, key = { it.id }) { TripCard(it) { model.showTrip(it.id) } }
+            items(data.upcoming, key = { it.id }) { trip -> TripCard(trip, model, state.summaryStays[trip.id]) { model.showTrip(trip.id) } }
             item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { model.showSection(1) }) { Text("Calendar") }
                 OutlinedButton(onClick = { model.setTripKind("historical"); model.showSection(2) }) { Text("History") }
@@ -247,6 +264,7 @@ private fun DashboardScreen(state: AdventuresUiState, model: AdventuresViewModel
 @Composable
 private fun CalendarScreen(state: AdventuresUiState, model: AdventuresViewModel, onAdd: (LocalDate?) -> Unit) {
     var selected by remember(state.month) { mutableStateOf<LocalDate?>(null) }
+    LaunchedEffect(selected, state.calendar, state.month) { selected?.let(model::loadCalendarStays) }
     val days = monthGrid(state.month)
     val entries = state.calendar
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -286,6 +304,15 @@ private fun CalendarScreen(state: AdventuresUiState, model: AdventuresViewModel,
             ElevatedCard(onClick = { model.showTrip(entry.id) }) { Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Text(entry.title, style = MaterialTheme.typography.titleMedium)
                 Text("${entry.arrivalDate} – ${entry.departureDate} · ${entry.state}")
+                val stays = state.calendarStays[entry.id]
+                if (selected != null && stays != null) {
+                    val day = selected.toString()
+                    stays.windowed(2).mapNotNull { stayMoveLabel(it[0], it[1]) }
+                        .filter { it.contains(day) }.forEach { Text(it, color = MaterialTheme.colorScheme.primary) }
+                    val camping = stays.filter { stay -> stay.arrivalDate != null && stay.departureDate != null &&
+                        day >= stay.arrivalDate && day <= stay.departureDate }
+                    if (camping.isNotEmpty()) Text(camping.joinToString(" → ") { it.campgroundName })
+                }
             } }
         }
         if (selected != null) item { TextButton(onClick = { onAdd(selected) }) { Text("Plan a trip for ${selected}") } }
@@ -310,7 +337,7 @@ private fun TripsScreen(state: AdventuresUiState, model: AdventuresViewModel, on
                 OutlinedButton(onClick = onTemplate) { Text("Master checklist") }
             } }
             if (state.trips.isEmpty()) item { EmptyState("No ${state.tripKind} trips", "Your adventures will appear here.", onAdd) }
-            items(state.trips, key = { it.id }) { TripCard(it) { model.showTrip(it.id) } }
+            items(state.trips, key = { it.id }) { trip -> TripCard(trip, model, state.summaryStays[trip.id]) { model.showTrip(trip.id) } }
             if (state.trips.size < state.tripsTotal) item { TextButton(onClick = model::moreTrips, enabled = !state.loadingMore) { Text("Load more") } }
         }
     }

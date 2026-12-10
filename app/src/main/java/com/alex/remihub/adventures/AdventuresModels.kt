@@ -38,6 +38,24 @@ data class Trip(
     @SerializedName("trip_day") val tripDay: Int? = null,
     @SerializedName("updated_at") val updatedAt: String? = null
 )
+data class CampgroundStay(
+    val id: String = "", @SerializedName("trip_id") val tripId: String = "",
+    @SerializedName("campground_id") val campgroundId: String = "",
+    @SerializedName("campground_name") val campgroundName: String = "",
+    @SerializedName("arrival_date") val arrivalDate: String? = null,
+    @SerializedName("departure_date") val departureDate: String? = null,
+    @SerializedName("campsite_number") val campsiteNumber: String? = null,
+    @SerializedName("confirmation_number") val confirmationNumber: String? = null,
+    @SerializedName("reservation_status") val reservationStatus: String? = null,
+    @SerializedName("check_in_time") val checkInTime: String? = null,
+    @SerializedName("check_out_time") val checkOutTime: String? = null,
+    val electricity: String = "unknown", @SerializedName("water_hookup") val waterHookup: Boolean? = null,
+    @SerializedName("sewer_hookup") val sewerHookup: Boolean? = null,
+    @SerializedName("site_length_feet") val siteLengthFeet: Double? = null,
+    @SerializedName("access_notes") val accessNotes: String? = null,
+    @SerializedName("booking_website") val bookingWebsite: String? = null,
+    @SerializedName("reservation_notes") val reservationNotes: String? = null
+)
 data class CalendarEntry(
     val id: String, val title: String, @SerializedName("arrival_date") val arrivalDate: String,
     @SerializedName("departure_date") val departureDate: String, val intent: String, val state: String,
@@ -107,5 +125,10 @@ data class Rating(
 data class Visit(val trip: Trip, val rating: Rating?)
 data class CampgroundVisits(
     val visits: Page<Visit>, @SerializedName("overall_average") val overallAverage: Double?,
+    @SerializedName("overall_recorded_count") val overallRecordedCount: Int
+)
+data class StayVisit(val trip: Trip, val stay: CampgroundStay, val rating: Rating?)
+data class CampgroundStayVisits(
+    val visits: Page<StayVisit>, @SerializedName("overall_average") val overallAverage: Double?,
     @SerializedName("overall_recorded_count") val overallRecordedCount: Int
 )

@@ -15,8 +15,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 
 private val detailNames = listOf("Overview", "Plans", "Checklist", "Photos", "Memories")
+
+internal fun stayMoveLabel(previous: CampgroundStay, next: CampgroundStay): String? {
+    if (previous.campgroundId == next.campgroundId) return null
+    val checkout = previous.departureDate ?: return null
+    val checkIn = next.arrivalDate ?: return null
+    return if (checkout == checkIn) "Move day $checkIn: check out of ${previous.campgroundName} and check in at ${next.campgroundName}"
+    else if (LocalDate.parse(checkIn).isAfter(LocalDate.parse(checkout)))
+        "Travel between campgrounds: check out $checkout; check in $checkIn"
+    else null
+}
 
 @Composable
 internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, onEdit: () -> Unit, onTemplate: () -> Unit) {
@@ -30,7 +41,9 @@ internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, on
             model.uploadPhotos(context.contentResolver, listOf(uri), setAsCover = true)
         }
     }
-    val address = campgroundAddress(state.tripCampground)
+    var editingStay by remember(trip.id) { mutableStateOf<CampgroundStay?>(null) }
+    var addingStay by remember(trip.id) { mutableStateOf(false) }
+    var deletingStay by remember(trip.id) { mutableStateOf<CampgroundStay?>(null) }
     var confirmingTripDelete by remember { mutableStateOf(false) }
     Column {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -67,17 +80,49 @@ internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, on
                 item { Text("${trip.state} · ${tripDateLabel(trip.arrivalDate, trip.departureDate)}") }
                 item { Text(listOfNotNull(trip.nights?.let { "$it nights" }, trip.calendarDays?.let { "$it calendar days" },
                     trip.daysUntilArrival?.takeIf { it >= 0 }?.let { "$it days to go" }, trip.tripDay?.let { "Day $it" }).joinToString(" · ")) }
-                item { Text(trip.campgroundName ?: trip.destination ?: "Destination undecided", style = MaterialTheme.typography.titleMedium) }
-                if (address != null) {
-                    item { TextButton(onClick = { openCampgroundMap(context, address, navigation = false) }) { Text(address) } }
-                    item { Button(onClick = { openCampgroundMap(context, address, navigation = true) },
-                        modifier = Modifier.fillMaxWidth()) { Text("Begin navigation") } }
-                }
+                trip.destination?.let { item { Text(it, style = MaterialTheme.typography.titleMedium) } }
                 item { Text("Plan: ${trip.intent}") }
                 trip.description?.let { item { Text(it) } }
-                item { Text("Reservation", style = MaterialTheme.typography.titleLarge) }
-                item {
+                item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Campground Stays", style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = { addingStay = true }, enabled = state.staysLoaded && !state.busy) { Text("+ Add stay") }
+                } }
+                if (!state.staysLoaded) item {
+                    if (state.stayError == null) Text("Loading campground stays…")
+                    else { Text(state.stayError, color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = model::refreshTrip) { Text("Retry campground stays") } }
+                }
+                if (state.staysLoaded && state.stays.isEmpty()) item { Text("No campground stays yet. Add a stay when you know where you'll camp.") }
+                state.stays.forEachIndexed { index, stay ->
+                    if (index > 0) stayMoveLabel(state.stays[index - 1], stay)?.let { label ->
+                        item(key = "move-${stay.id}") { Text(label, color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.titleSmall) }
+                    }
+                    item(key = stay.id) {
+                        ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stay.campgroundName, style = MaterialTheme.typography.titleMedium)
+                            Text(tripDateLabel(stay.arrivalDate, stay.departureDate))
+                            val address = campgroundAddress(state.stayCampgrounds[stay.campgroundId])
+                            if (address != null) {
+                                TextButton(onClick = { openCampgroundMap(context, address, navigation = false) }) { Text(address) }
+                                TextButton(onClick = { openCampgroundMap(context, address, navigation = true) }) { Text("Navigate") }
+                            }
+                            DetailLine("Status", stay.reservationStatus); DetailLine("Campsite", stay.campsiteNumber)
+                            DetailLine("Confirmation", stay.confirmationNumber); DetailLine("Check-in", stay.checkInTime)
+                            DetailLine("Check-out", stay.checkOutTime); DetailLine("Electric", stay.electricity)
+                            DetailLine("Water", stay.waterHookup?.let { if (it) "Yes" else "No" })
+                            DetailLine("Sewer", stay.sewerHookup?.let { if (it) "Yes" else "No" })
+                            DetailLine("Site length", stay.siteLengthFeet?.let { "$it feet" })
+                            DetailLine("Access", stay.accessNotes); DetailLine("Notes", stay.reservationNotes)
+                            WebsiteLink(stay.bookingWebsite)
+                            Row { TextButton(onClick = { editingStay = stay }) { Text("Edit stay") }
+                                TextButton(onClick = { deletingStay = stay }) { Text("Remove") } }
+                        } }
+                    }
+                }
+                if (hasLegacyReservationDetails(trip)) item {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Historical reservation details", style = MaterialTheme.typography.titleMedium)
                         DetailLine("Status", trip.reservationStatus); DetailLine("Campsite", trip.campsiteNumber)
                         DetailLine("Confirmation", trip.confirmationNumber); DetailLine("Check-in", trip.checkInTime)
                         DetailLine("Check-out", trip.checkOutTime); DetailLine("Electric", trip.electricity)
@@ -101,6 +146,13 @@ internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, on
             4 -> MemoriesSection(state, model)
         }
     }
+    if (addingStay || editingStay != null) StayEditor(trip, editingStay, model) {
+        addingStay = false; editingStay = null
+    }
+    deletingStay?.let { stay -> ConfirmDialog("Remove campground stay?", stay.campgroundName,
+        onDismiss = { deletingStay = null }, confirmLabel = "Remove") {
+        model.mutate(message = "Stay removed", onSuccess = { deletingStay = null }) { deleteStay(trip.id, stay.id) }
+    } }
     if (confirmingTripDelete) ConfirmDialog("Delete trip?", "This also removes its photos, checklist, itinerary, journal, and memories.",
         onDismiss = { confirmingTripDelete = false }) {
         model.mutate(message = "Trip deleted", deferToSection = true,
@@ -129,9 +181,10 @@ internal fun CampgroundDetail(state: AdventuresUiState, model: AdventuresViewMod
         state.visits?.let { visits ->
             item { visits.overallAverage?.let { Text("Average overall: ${"%.1f".format(it)} / 5 from ${visits.overallRecordedCount} ratings") } }
             if (visits.visits.items.isEmpty()) item { Text("No completed visits yet.") }
-            items(visits.visits.items, key = { it.trip.id }) { visit ->
+            items(visits.visits.items, key = { it.stay.id }) { visit ->
                 Column {
-                    TripCard(visit.trip) { onTrip(visit.trip.id) }
+                    TripCard(visit.trip, model, state.summaryStays[visit.trip.id]) { onTrip(visit.trip.id) }
+                    Text("${visit.stay.campgroundName} · ${tripDateLabel(visit.stay.arrivalDate, visit.stay.departureDate)}")
                     visit.rating?.let { rating ->
                         Text(listOfNotNull(rating.overall?.let { "Overall $it/5" },
                             rating.campsiteQuality?.let { "Campsite $it/5" },

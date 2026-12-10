@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import java.time.YearMonth
 import java.time.Clock
 import java.time.ZoneId
+import java.time.LocalDate
 
 private val adventuresZone = ZoneId.of("America/New_York")
 internal fun adventuresCurrentMonth(clock: Clock = Clock.systemUTC()): YearMonth =
@@ -29,20 +30,29 @@ data class AdventuresUiState(
     val calendar: List<CalendarEntry> = emptyList(), val tripKind: String = "upcoming",
     val trips: List<Trip> = emptyList(), val tripsTotal: Int = 0,
     val campgrounds: List<Campground> = emptyList(), val campgroundsTotal: Int = 0,
-    val trip: Trip? = null, val activities: List<Activity> = emptyList(), val activitiesTotal: Int = 0,
+    val trip: Trip? = null, val stays: List<CampgroundStay> = emptyList(), val staysLoaded: Boolean = false,
+    val stayError: String? = null,
+    val stayRatings: Map<String, Rating?> = emptyMap(), val stayRatingError: String? = null,
+    val summaryStays: Map<String, List<CampgroundStay>> = emptyMap(),
+    val stayCampgrounds: Map<String, Campground> = emptyMap(),
+    val calendarStays: Map<String, List<CampgroundStay>> = emptyMap(),
+    val activities: List<Activity> = emptyList(), val activitiesTotal: Int = 0,
     val checklist: Checklist? = null, val template: Template? = null,
     val photos: List<Photo> = emptyList(), val photosTotal: Int = 0,
     val journal: Journal? = null, val memories: List<Memory> = emptyList(), val memoriesTotal: Int = 0,
     val rating: Rating? = null, val campground: Campground? = null,
     val tripCampground: Campground? = null,
-    val visits: CampgroundVisits? = null, val loading: Boolean = false,
+    val visits: CampgroundStayVisits? = null, val loading: Boolean = false,
     val loadingMore: Boolean = false, val busy: Boolean = false,
     val uploadProgress: String? = null,
     val error: String? = null, val photoError: String? = null, val notice: String? = null
 )
 
 internal fun AdventuresUiState.selectTrip(id: String?): AdventuresUiState = copy(
-    detailId = id, detailTab = 0, trip = null, activities = emptyList(), activitiesTotal = 0,
+    detailId = id, detailTab = 0, trip = null, stays = emptyList(), staysLoaded = false, stayError = null,
+    stayRatings = emptyMap(), stayRatingError = null, stayCampgrounds = emptyMap(),
+    calendarStays = emptyMap(),
+    activities = emptyList(), activitiesTotal = 0,
     checklist = null, photos = emptyList(), photosTotal = 0, journal = null,
     memories = emptyList(), memoriesTotal = 0, rating = null, campground = null, tripCampground = null,
     visits = null, error = null, photoError = null, notice = null,
@@ -55,7 +65,7 @@ internal inline fun AdventuresUiState.ifTrip(id: String, change: (AdventuresUiSt
 internal fun AdventuresUiState.appendTrips(kind: String, offset: Int, page: Page<Trip>): AdventuresUiState =
     if (tripKind == kind && trips.size == offset) copy(trips = trips + page.items, tripsTotal = page.total) else this
 
-internal fun AdventuresUiState.appendVisits(id: String, previous: CampgroundVisits, next: CampgroundVisits): AdventuresUiState =
+internal fun AdventuresUiState.appendVisits(id: String, previous: CampgroundStayVisits, next: CampgroundStayVisits): AdventuresUiState =
     if (campground?.id == id && visits === previous)
         copy(visits = previous.copy(visits = previous.visits.copy(
             items = previous.visits.items + next.visits.items, total = next.visits.total))) else this
@@ -66,7 +76,7 @@ internal fun AdventuresUiState.applyCalendar(
 ): AdventuresUiState = if (section == 1 && month == requestedMonth && requestedGeneration == currentGeneration)
     copy(calendar = entries) else this
 
-internal enum class TripRead { DETAILS, ACTIVITIES, CHECKLIST, PHOTOS, MEMORIES }
+internal enum class TripRead { DETAILS, STAYS, STAY_RATINGS, ACTIVITIES, CHECKLIST, PHOTOS, MEMORIES }
 
 internal data class TripReadToken(
     val tripId: String, val contextGeneration: Long, val resource: TripRead, val resourceGeneration: Long
@@ -84,12 +94,15 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     private var tripsGeneration = 0L
     private var dashboardGeneration = 0L
     private var calendarGeneration = 0L
+    private var calendarStaysGeneration = 0L
     private var campgroundsGeneration = 0L
     private var templateGeneration = 0L
     private var campgroundGeneration = 0L
     private var contextGeneration = 0L
     private val tripReadGenerations = mutableMapOf<TripRead, Long>()
     private var foregroundTripLoad: TripReadToken? = null
+    private var summaryGeneration = 0L
+    private val summaryLoading = mutableMapOf<String, Long>()
     private val deferredOutcomes = mutableMapOf<String, Pair<String, Boolean>>()
 
     private fun nextTripRead(resource: TripRead): Long = (tripReadGenerations[resource] ?: 0L).plus(1).also {
@@ -104,7 +117,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
         state.update { it.ifCurrentTripRead(token, contextGeneration, tripReadGenerations[token.resource] ?: 0L, change) }
     }
     private fun invalidateTripTabs() {
-        listOf(TripRead.ACTIVITIES, TripRead.CHECKLIST, TripRead.PHOTOS, TripRead.MEMORIES).forEach {
+        listOf(TripRead.STAYS, TripRead.STAY_RATINGS, TripRead.ACTIVITIES, TripRead.CHECKLIST, TripRead.PHOTOS, TripRead.MEMORIES).forEach {
             nextTripRead(it)
         }
     }
@@ -123,6 +136,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
 
     fun showSection(section: Int) {
         contextGeneration++
+        calendarStaysGeneration++
         tripsGeneration++
         campgroundsGeneration++
         campgroundGeneration++
@@ -132,6 +146,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     }
     fun showTrip(id: String) {
         contextGeneration++
+        calendarStaysGeneration++
         tripsGeneration++
         campgroundsGeneration++
         campgroundGeneration++
@@ -152,7 +167,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
             if (campgroundGeneration != generation) return@load
             showDeferredOutcome()
             try {
-                val visits = repo.visits(id)
+                val visits = repo.stayVisits(id)
                 state.update { if (campgroundGeneration == generation && it.campground?.id == id) it.copy(visits = visits) else it }
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
@@ -162,10 +177,30 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     }
     fun closeCampground() { contextGeneration++; campgroundGeneration++; state.update { it.copy(campground = null, visits = null, loadingMore = false) }; refresh(); showDeferredOutcome() }
     fun changeMonth(delta: Long) {
-        state.update { it.copy(month = it.month.plusMonths(delta)) }
+        calendarStaysGeneration++
+        state.update { it.copy(month = it.month.plusMonths(delta), calendarStays = emptyMap()) }
         refresh()
     }
-    fun today() { state.update { it.copy(month = adventuresCurrentMonth()) }; refresh() }
+    fun today() { calendarStaysGeneration++; state.update { it.copy(month = adventuresCurrentMonth(), calendarStays = emptyMap()) }; refresh() }
+    fun loadCalendarStays(date: LocalDate) {
+        val month = state.value.month
+        val ids = state.value.calendar.filter { entry ->
+            !date.isBefore(LocalDate.parse(entry.arrivalDate)) && !date.isAfter(LocalDate.parse(entry.departureDate))
+        }.map { it.id }
+        val generation = ++calendarStaysGeneration
+        state.update { it.copy(calendarStays = emptyMap()) }
+        viewModelScope.launch {
+            ids.forEach { id ->
+                if (calendarStaysGeneration != generation || state.value.section != 1 || state.value.month != month) return@launch
+                try {
+                    val stays = repo.allStays(id)
+                    state.update { if (calendarStaysGeneration == generation && it.section == 1 && it.month == month)
+                        it.copy(calendarStays = it.calendarStays + (id to stays)) else it }
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { /* Trip calendar remains available if stay details fail. */ }
+            }
+        }
+    }
     fun setDashboardYear(year: Int?) {
         if (year != null && year !in 1..9998) return
         state.update { it.copy(selectedDashboardYear = year, dashboard = null) }
@@ -173,6 +208,24 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     }
     fun setTripKind(kind: String) { tripsGeneration++; state.update { it.copy(tripKind = kind, trips = emptyList(), tripsTotal = 0, loadingMore = false) }; refresh() }
     fun clearMessage() { state.update { it.copy(notice = null, error = null, photoError = null) } }
+
+    /** Load only cards that Compose has placed on screen; keep a bounded summary cache. */
+    fun loadSummaryStays(tripId: String) {
+        if (state.value.summaryStays.containsKey(tripId) || summaryLoading[tripId] == summaryGeneration) return
+        val generation = summaryGeneration
+        summaryLoading[tripId] = generation
+        viewModelScope.launch {
+            try {
+                val stays = repo.allStays(tripId)
+                if (summaryGeneration == generation) state.update { current ->
+                    current.copy(summaryStays = (current.summaryStays + (tripId to stays)).toList()
+                        .takeLast(100).toMap())
+                }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { /* A summary failure must not hide a trip. */ }
+            finally { if (summaryLoading[tripId] == generation) summaryLoading.remove(tripId) }
+        }
+    }
 
     fun refresh() {
         when (state.value.section) {
@@ -214,18 +267,42 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     fun refreshTrip() {
         val id = state.value.detailId ?: return
         invalidateTripTabs()
-        state.update { it.ifTrip(id) { current -> current.copy(loadingMore = false, tripCampground = null) } }
+        state.update { it.ifTrip(id) { current -> current.copy(loadingMore = false, tripCampground = null,
+            stays = emptyList(), staysLoaded = false, stayError = null,
+            stayRatings = emptyMap(), stayRatingError = null, stayCampgrounds = emptyMap()) } }
         loadTrip(id, TripRead.DETAILS) { token ->
             val trip = repo.trip(id)
             updateTripRead(token) { it.copy(trip = trip) }
             if (currentTripRead(token)) refreshTripTab()
-            trip.campgroundId?.let { campgroundId -> viewModelScope.launch {
+        }
+        loadTrip(id, TripRead.STAYS) { token ->
+            val stays = repo.allStays(id)
+            updateTripRead(token) { it.copy(stays = stays, staysLoaded = true, stayError = null,
+                summaryStays = (it.summaryStays + (id to stays)).toList().takeLast(100).toMap()) }
+            stays.map { it.campgroundId }.distinct().forEach { campgroundId ->
                 try {
                     val campground = repo.campground(campgroundId)
-                    updateTripRead(token) { it.copy(tripCampground = campground) }
+                    updateTripRead(token) { it.copy(stayCampgrounds = it.stayCampgrounds + (campgroundId to campground)) }
                 } catch (cancel: CancellationException) { throw cancel }
-                catch (_: Exception) { /* The trip remains usable when its address cannot be loaded. */ }
-            } }
+                catch (_: Exception) { /* A missing address must not hide the stay. */ }
+            }
+            if (currentTripRead(token) && state.value.detailTab == 4) refreshStayRatings()
+        }
+    }
+    fun refreshStayRatings() {
+        val id = state.value.detailId ?: return
+        val stays = state.value.stays
+        loadTrip(id, TripRead.STAY_RATINGS) { token ->
+            stays.forEach { stay ->
+                if (!currentTripRead(token)) return@loadTrip
+                try {
+                    val rating = repo.stayRating(id, stay.id)
+                    updateTripRead(token) { it.copy(stayRatings = it.stayRatings + (stay.id to rating)) }
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (error: Exception) {
+                    updateTripRead(token) { it.copy(stayRatingError = it.stayRatingError ?: repo.message(error)) }
+                }
+            }
         }
     }
     fun refreshTripTab() {
@@ -244,6 +321,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
                 updateTripRead(token) { it.copy(photos = page.items, photosTotal = page.total) }
             }
             4 -> {
+                if (state.value.stays.isNotEmpty()) refreshStayRatings()
                 loadTrip(id, TripRead.MEMORIES) { token ->
                     val page = repo.memories(id)
                     if (!currentTripRead(token)) return@loadTrip
@@ -307,7 +385,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
         if (state.value.loadingMore || old.visits.items.size >= old.visits.total) return
         val generation = campgroundGeneration
         moreWhen({ campgroundGeneration == generation && state.value.campground?.id == id }) {
-            val next = repo.visits(id, old.visits.items.size)
+            val next = repo.stayVisits(id, old.visits.items.size)
             state.update { if (campgroundGeneration == generation) it.appendVisits(id, old, next) else it }
         }
     }
@@ -371,6 +449,9 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
             state.update { it.copy(busy = true, error = null, photoError = null, notice = null) }
             try {
                 repo.action()
+                summaryGeneration++
+                summaryLoading.clear()
+                state.update { it.copy(summaryStays = emptyMap()) }
                 if (contextGeneration == generation && contextKey() == origin) {
                     state.update { it.copy(notice = message) }
                     onSuccess()
@@ -405,12 +486,19 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
         viewModelScope.launch {
             if (!currentTripRead(token)) return@launch
             updateTripRead(token) { if (photo) it.copy(photoError = null, loadingMore = false)
+                else if (resource == TripRead.STAYS) it.copy(loading = true, loadingMore = false, stayError = null)
+                else if (resource == TripRead.STAY_RATINGS) it.copy(loading = true, loadingMore = false, stayRatingError = null)
                 else it.copy(loading = true, loadingMore = false, error = null) }
             try { action(token) }
             catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
-                if (photo || foregroundTripLoad == token) updateTripRead(token) {
-                    if (photo) it.copy(photoError = repo.message(error)) else it.copy(error = repo.message(error))
+                if (photo || resource == TripRead.STAYS || resource == TripRead.STAY_RATINGS || foregroundTripLoad == token) updateTripRead(token) {
+                    when {
+                        photo -> it.copy(photoError = repo.message(error))
+                        resource == TripRead.STAYS -> it.copy(stayError = repo.message(error))
+                        resource == TripRead.STAY_RATINGS -> it.copy(stayRatingError = repo.message(error))
+                        else -> it.copy(error = repo.message(error))
+                    }
                 }
             }
             finally {

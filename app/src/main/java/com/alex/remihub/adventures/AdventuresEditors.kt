@@ -86,6 +86,23 @@ internal fun initialTripDates(existing: Trip?, selectedDate: LocalDate?): Pair<S
     return (existing?.arrivalDate ?: chosen) to (existing?.departureDate ?: chosen)
 }
 
+internal fun tripEditBody(title: String, description: String, destination: String, arrival: String,
+    departure: String, intent: String, notes: String) = patch(
+    "title" to title.trim(), "description" to description.ifBlank { null },
+    "destination" to destination.ifBlank { null }, "arrival_date" to arrival.ifBlank { null },
+    "departure_date" to departure.ifBlank { null }, "intent" to intent,
+    "notes" to notes.ifBlank { null })
+
+internal fun hasLegacyReservationDetails(trip: Trip?): Boolean =
+    trip != null && trip.campgroundId == null &&
+        (trip.campsiteNumber != null || trip.confirmationNumber != null || trip.reservationStatus != null ||
+            trip.checkInTime != null || trip.checkOutTime != null || trip.electricity != "unknown" ||
+            trip.waterHookup != null || trip.sewerHookup != null || trip.siteLengthFeet != null ||
+            trip.accessNotes != null || trip.bookingWebsite != null || trip.reservationNotes != null)
+
+internal fun canEditLegacyReservation(trip: Trip?, staysLoaded: Boolean, stays: List<CampgroundStay>): Boolean =
+    staysLoaded && stays.isEmpty() && hasLegacyReservationDetails(trip)
+
 @Composable
 internal fun TripEditor(existing: Trip?, campgrounds: List<Campground>, model: AdventuresViewModel,
     initialDate: LocalDate? = null, onDismiss: () -> Unit) {
@@ -95,6 +112,8 @@ internal fun TripEditor(existing: Trip?, campgrounds: List<Campground>, model: A
     var description by remember(existing?.id) { mutableStateOf(existing?.description ?: "") }
     var destination by remember(existing?.id) { mutableStateOf(existing?.destination ?: "") }
     var campgroundId by remember(existing?.id) { mutableStateOf(existing?.campgroundId ?: "") }
+    var createdCampground by remember(existing?.id) { mutableStateOf<Campground?>(null) }
+    var creatingCampground by remember(existing?.id) { mutableStateOf(false) }
     val initialDates = remember(existing?.id, initialDate) { initialTripDates(existing, initialDate) }
     var arrival by remember(existing?.id, initialDate) { mutableStateOf(initialDates.first) }
     var departure by remember(existing?.id, initialDate) { mutableStateOf(initialDates.second) }
@@ -113,10 +132,12 @@ internal fun TripEditor(existing: Trip?, campgrounds: List<Campground>, model: A
     var website by remember(existing?.id) { mutableStateOf(existing?.bookingWebsite ?: "") }
     var reservationNotes by remember(existing?.id) { mutableStateOf(existing?.reservationNotes ?: "") }
     var reservationExpanded by remember(existing?.id) { mutableStateOf(false) }
+    val editLegacyReservation = canEditLegacyReservation(existing, state.staysLoaded && state.detailId == existing?.id, state.stays)
+    val validateReservation = existing == null || editLegacyReservation
     val valid = title.isNotBlank() && validTripDates(arrival, departure) &&
-        (length.isBlank() || (length.toDoubleOrNull()?.let { it > 0 && it <= 10000 } == true)) &&
-        (checkIn.isBlank() || Regex("^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$").matches(checkIn)) &&
-        (checkOut.isBlank() || Regex("^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$").matches(checkOut))
+        (!validateReservation || length.isBlank() || (length.toDoubleOrNull()?.let { it > 0 && it <= 10000 } == true)) &&
+        (!validateReservation || checkIn.isBlank() || Regex("^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$").matches(checkIn)) &&
+        (!validateReservation || checkOut.isBlank() || Regex("^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$").matches(checkOut))
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (existing == null) "Plan a trip" else "Edit trip") },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
@@ -125,20 +146,27 @@ internal fun TripEditor(existing: Trip?, campgrounds: List<Campground>, model: A
                 Input("Trip title *", title, { title = it })
                 Input("Description", description, { description = it }, 2)
                 Input("Destination", destination, { destination = it })
-                val labels = campgroundChoices(campgrounds, existing)
-                Choice("Campground", labels[campgroundId] ?: "None",
-                    listOf("None") + labels.values) { selected ->
-                    campgroundId = if (selected == "None") "" else labels.entries.firstOrNull { it.value == selected }?.key ?: campgroundId
+                if (existing == null) {
+                    val labels = campgroundChoices(campgrounds, null).toMutableMap()
+                    createdCampground?.let { labels[it.id] = "${it.name} · ${it.id.take(8)}" }
+                    Choice("First campground", labels[campgroundId] ?: "None",
+                        listOf("None") + labels.values) { selected ->
+                        campgroundId = if (selected == "None") "" else labels.entries.firstOrNull { it.value == selected }?.key ?: campgroundId
+                    }
+                    if (campgrounds.size < state.campgroundsTotal) TextButton(onClick = model::moreCampgrounds) { Text("Load more campgrounds") }
+                    TextButton(onClick = { creatingCampground = true }) { Text("Create campground") }
                 }
-                if (campgrounds.size < state.campgroundsTotal) TextButton(onClick = model::moreCampgrounds) { Text("Load more campgrounds") }
                 DateInput("Arrival", arrival) { arrival = it }
                 DateInput("Departure", departure) { departure = it }
                 tripDuration(arrival, departure)?.let { Text("${it.first} nights · ${it.second} calendar days") }
                 if (!validTripDates(arrival, departure)) Text("Set both dates, with departure on or after arrival.", color = MaterialTheme.colorScheme.error)
                 Choice("Trip plan", intent, listOf("Considering", "Planned", "Booked", "Cancelled")) { intent = it }
                 Input("Trip notes", notes, { notes = it }, 2)
-                TextButton(onClick = { reservationExpanded = !reservationExpanded }) { Text(if (reservationExpanded) "Hide reservation" else "Reservation details ▾") }
-                if (reservationExpanded) {
+                if ((existing == null && campgroundId.isNotBlank()) || editLegacyReservation) TextButton(onClick = { reservationExpanded = !reservationExpanded }) {
+                    Text(if (reservationExpanded) "Hide reservation details" else
+                        if (editLegacyReservation) "Historical reservation details ▾" else "First stay details ▾")
+                }
+                if (((existing == null && campgroundId.isNotBlank()) || editLegacyReservation) && reservationExpanded) {
                     Input("Campsite / lot", campsite, { campsite = it })
                     Input("Confirmation number", confirmation, { confirmation = it })
                     Input("Reservation status", reservationStatus, { reservationStatus = it })
@@ -155,11 +183,9 @@ internal fun TripEditor(existing: Trip?, campgrounds: List<Campground>, model: A
             }
         }, confirmButton = {
             TextButton(onClick = {
-                val body = patch(
-                    "title" to title.trim(), "description" to description.ifBlank { null },
-                    "destination" to destination.ifBlank { null }, "campground_id" to campgroundId.ifBlank { null },
-                    "arrival_date" to arrival.ifBlank { null }, "departure_date" to departure.ifBlank { null },
-                    "intent" to intent, "notes" to notes.ifBlank { null },
+                val body = tripEditBody(title, description, destination, arrival, departure, intent, notes)
+                if ((existing == null && campgroundId.isNotBlank()) || editLegacyReservation) {
+                    val reservation = patch(
                     "campsite_number" to campsite.ifBlank { null }, "confirmation_number" to confirmation.ifBlank { null },
                     "reservation_status" to reservationStatus.ifBlank { null },
                     "check_in_time" to checkIn.ifBlank { null }, "check_out_time" to checkOut.ifBlank { null },
@@ -167,13 +193,19 @@ internal fun TripEditor(existing: Trip?, campgrounds: List<Campground>, model: A
                     "sewer_hookup" to sewer.toBooleanStrictOrNull(), "site_length_feet" to length.toDoubleOrNull(),
                     "access_notes" to access.ifBlank { null }, "booking_website" to website.ifBlank { null },
                     "reservation_notes" to reservationNotes.ifBlank { null })
+                    if (existing == null) reservation.addProperty("campground_id", campgroundId)
+                    reservation.entrySet().forEach { (name, value) -> body.add(name, value) }
+                }
                 model.mutate(onSuccess = onDismiss) { if (existing == null) createTrip(body) else editTrip(existing.id, body) }
             }, enabled = valid && !state.busy) { Text("Save") }
         }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+    if (creatingCampground) CampgroundEditor(null, model, onDismiss = { creatingCampground = false },
+        onCreated = { createdCampground = it; campgroundId = it.id; model.loadCampgroundsForEditor() })
 }
 
 @Composable
-internal fun CampgroundEditor(existing: Campground?, model: AdventuresViewModel, onDismiss: () -> Unit) {
+internal fun CampgroundEditor(existing: Campground?, model: AdventuresViewModel, onDismiss: () -> Unit,
+    onCreated: (Campground) -> Unit = {}) {
     val state by model.ui.collectAsState()
     var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
     var address by remember(existing?.id) { mutableStateOf(existing?.address ?: "") }
@@ -199,8 +231,9 @@ internal fun CampgroundEditor(existing: Campground?, model: AdventuresViewModel,
                 "country" to country.ifBlank { null }, "website" to website.ifBlank { null },
                 "latitude" to latitude.toDoubleOrNull(), "longitude" to longitude.toDoubleOrNull(),
                 "notes" to notes.ifBlank { null })
-            model.mutate(onSuccess = { onDismiss(); if (existing != null) model.showCampground(existing.id) }) {
-                if (existing == null) createCampground(body) else editCampground(existing.id, body)
+            var saved: Campground? = null
+            model.mutate(onSuccess = { onDismiss(); saved?.let(onCreated); if (existing != null) model.showCampground(existing.id) }) {
+                saved = if (existing == null) createCampground(body) else editCampground(existing.id, body)
             }
         }, enabled = name.isNotBlank() && !state.busy && (latitude.isBlank() || (latitude.toDoubleOrNull()?.let { it in -90.0..90.0 } == true)) &&
             (longitude.isBlank() || (longitude.toDoubleOrNull()?.let { it in -180.0..180.0 } == true))) { Text("Save") } },

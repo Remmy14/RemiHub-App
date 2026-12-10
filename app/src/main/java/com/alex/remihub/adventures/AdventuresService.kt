@@ -14,11 +14,18 @@ interface AdventuresService {
     @PATCH("adventures/campgrounds/{id}") suspend fun editCampground(@Path("id") id: String, @Body body: JsonObject): Envelope<Campground>
     @DELETE("adventures/campgrounds/{id}") suspend fun deleteCampground(@Path("id") id: String)
     @GET("adventures/campgrounds/{id}/visits") suspend fun visits(@Path("id") id: String, @Query("limit") limit: Int = 50, @Query("offset") offset: Int = 0): Envelope<CampgroundVisits>
+    @GET("adventures/campgrounds/{id}/stay-visits") suspend fun stayVisits(@Path("id") id: String, @Query("limit") limit: Int = 50, @Query("offset") offset: Int = 0): Envelope<CampgroundStayVisits>
     @GET("adventures/trips") suspend fun trips(@Query("kind") kind: String, @Query("limit") limit: Int = 50, @Query("offset") offset: Int = 0, @Query("year") year: Int? = null): Envelope<Page<Trip>>
     @POST("adventures/trips") suspend fun createTrip(@Body body: JsonObject): Envelope<Trip>
     @GET("adventures/trips/{trip}") suspend fun trip(@Path("trip") trip: String): Envelope<Trip>
     @PATCH("adventures/trips/{trip}") suspend fun editTrip(@Path("trip") trip: String, @Body body: JsonObject): Envelope<Trip>
     @DELETE("adventures/trips/{trip}") suspend fun deleteTrip(@Path("trip") trip: String)
+    @GET("adventures/trips/{trip}/stays") suspend fun stays(@Path("trip") trip: String, @Query("limit") limit: Int = 100, @Query("offset") offset: Int = 0): Envelope<Page<CampgroundStay>>
+    @POST("adventures/trips/{trip}/stays") suspend fun createStay(@Path("trip") trip: String, @Body body: JsonObject): Envelope<CampgroundStay>
+    @PATCH("adventures/trips/{trip}/stays/{id}") suspend fun editStay(@Path("trip") trip: String, @Path("id") id: String, @Body body: JsonObject): Envelope<CampgroundStay>
+    @DELETE("adventures/trips/{trip}/stays/{id}") suspend fun deleteStay(@Path("trip") trip: String, @Path("id") id: String)
+    @GET("adventures/trips/{trip}/stays/{id}/rating") suspend fun stayRating(@Path("trip") trip: String, @Path("id") id: String): Envelope<Rating?>
+    @PUT("adventures/trips/{trip}/stays/{id}/rating") suspend fun saveStayRating(@Path("trip") trip: String, @Path("id") id: String, @Body body: JsonObject): Envelope<Rating>
     @PATCH("adventures/trips/{trip}/notes") suspend fun notes(@Path("trip") trip: String, @Body body: JsonObject): Envelope<Trip>
     @GET("adventures/trips/{trip}/activities") suspend fun activities(@Path("trip") trip: String, @Query("limit") limit: Int = 100, @Query("offset") offset: Int = 0): Envelope<Page<Activity>>
     @POST("adventures/trips/{trip}/activities") suspend fun createActivity(@Path("trip") trip: String, @Body body: JsonObject): Envelope<Activity>

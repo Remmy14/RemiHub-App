@@ -113,7 +113,7 @@ internal fun MemoriesSection(state: AdventuresUiState, model: AdventuresViewMode
     var showMemoryEditor by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Memory?>(null) }
     var showJournal by remember { mutableStateOf(false) }
-    var showRating by remember { mutableStateOf(false) }
+    var ratingTarget by remember(trip.id) { mutableStateOf<String?>(null) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Text("A place for the stories behind the trip", style = MaterialTheme.typography.titleLarge) }
         item { ElevatedCard(onClick = { showJournal = true }) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -121,10 +121,24 @@ internal fun MemoriesSection(state: AdventuresUiState, model: AdventuresViewMode
             Text(state.journal?.overallSummary ?: "Write about the adventure, the good parts, and what to remember next time.", maxLines = 3)
             Text("Write or edit →", color = MaterialTheme.colorScheme.primary)
         } } }
-        item { ElevatedCard(onClick = { showRating = true }) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Trip & campground rating", style = MaterialTheme.typography.titleMedium)
+        item { ElevatedCard(onClick = { ratingTarget = "trip" }) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Adventure rating", style = MaterialTheme.typography.titleMedium)
             Text(state.rating?.overall?.let { "$it / 5 overall" } ?: "Add optional ratings and a review")
         } } }
+        items(state.stays, key = { "rating-${it.id}" }) { stay ->
+            ElevatedCard(onClick = { if (state.stayRatings.containsKey(stay.id)) ratingTarget = stay.id }) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Rate ${stay.campgroundName}", style = MaterialTheme.typography.titleMedium)
+                Text(tripDateLabel(stay.arrivalDate, stay.departureDate))
+                Text(if (!state.stayRatings.containsKey(stay.id)) {
+                    if (state.stayRatingError == null) "Loading rating…" else "Rating unavailable"
+                } else
+                    state.stayRatings[stay.id]?.overall?.let { "$it / 5 overall" } ?: "Add optional ratings and a review")
+            } }
+        }
+        if (state.stayRatingError != null && state.stays.any { !state.stayRatings.containsKey(it.id) }) item {
+            Text(state.stayRatingError, color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = model::refreshStayRatings) { Text("Retry ratings") }
+        }
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Favorite memories", style = MaterialTheme.typography.titleLarge)
             TextButton(onClick = { editingMemory = null; showMemoryEditor = true }) { Text("+ Add") }
@@ -148,7 +162,8 @@ internal fun MemoriesSection(state: AdventuresUiState, model: AdventuresViewMode
         if (state.memories.size < state.memoriesTotal) item { TextButton(onClick = model::moreMemories) { Text("Load more memories") } }
     }
     if (showJournal) JournalEditor(trip.id, state, model) { showJournal = false }
-    if (showRating) RatingEditor(trip.id, state, model) { showRating = false }
+    ratingTarget?.let { target -> RatingEditor(trip.id, target.takeUnless { it == "trip" },
+        if (target == "trip") state.rating else state.stayRatings[target], state, model) { ratingTarget = null } }
     if (showMemoryEditor) MemoryEditor(trip.id, editingMemory, state, model) { showMemoryEditor = false }
     deleting?.let { memory -> ConfirmDialog("Delete memory?", memory.title, onDismiss = { deleting = null }) {
         model.mutate(onSuccess = { deleting = null }) { deleteMemory(trip.id, memory.id) }
@@ -228,16 +243,16 @@ private fun MemoryEditor(trip: String, existing: Memory?, state: AdventuresUiSta
 }
 
 @Composable
-private fun RatingEditor(trip: String, state: AdventuresUiState, model: AdventuresViewModel, onDismiss: () -> Unit) {
-    val original = state.rating
-    var overall by remember { mutableStateOf(original?.overall) }
-    var campsite by remember { mutableStateOf(original?.campsiteQuality) }
-    var facilities by remember { mutableStateOf(original?.facilities) }
-    var activities by remember { mutableStateOf(original?.activities) }
-    var family by remember { mutableStateOf(original?.familyFriendliness) }
-    var choice by remember { mutableStateOf(original?.wouldReturn ?: "") }
-    var review by remember { mutableStateOf(original?.review ?: "") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Rate this adventure") },
+private fun RatingEditor(trip: String, stay: String?, original: Rating?, state: AdventuresUiState,
+    model: AdventuresViewModel, onDismiss: () -> Unit) {
+    var overall by remember(stay) { mutableStateOf(original?.overall) }
+    var campsite by remember(stay) { mutableStateOf(original?.campsiteQuality) }
+    var facilities by remember(stay) { mutableStateOf(original?.facilities) }
+    var activities by remember(stay) { mutableStateOf(original?.activities) }
+    var family by remember(stay) { mutableStateOf(original?.familyFriendliness) }
+    var choice by remember(stay) { mutableStateOf(original?.wouldReturn ?: "") }
+    var review by remember(stay) { mutableStateOf(original?.review ?: "") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (stay == null) "Rate this adventure" else "Rate campground stay") },
         text = { Column(Modifier.heightIn(max = 530.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Stars("Overall", overall) { overall = it }; Stars("Campsite", campsite) { campsite = it }
@@ -246,10 +261,13 @@ private fun RatingEditor(trip: String, state: AdventuresUiState, model: Adventur
             Choice("Would return?", choice, listOf("", "yes", "no", "undecided")) { choice = it }
             Input("Written review", review, { review = it }, 3)
         } }, confirmButton = { TextButton(onClick = {
-            model.mutate(onSuccess = onDismiss) { saveRating(trip, patch("overall" to overall,
+            val body = patch("overall" to overall,
                 "campsite_quality" to campsite, "facilities" to facilities, "activities" to activities,
                 "family_friendliness" to family, "would_return" to choice.ifBlank { null },
-                "review" to review.ifBlank { null })) }
+                "review" to review.ifBlank { null })
+            model.mutate(onSuccess = onDismiss) {
+                if (stay == null) saveRating(trip, body) else saveStayRating(trip, stay, body)
+            }
         }, enabled = !state.busy) { Text("Save rating") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }

@@ -82,6 +82,17 @@ class AdventuresRepository(private val api: AdventuresService = RetrofitClient.a
     suspend fun campgrounds(offset: Int = 0) = api.campgrounds(offset = offset).data
     suspend fun campground(id: String) = api.campground(id).data
     suspend fun visits(id: String, offset: Int = 0) = api.visits(id, offset = offset).data
+    suspend fun stayVisits(id: String, offset: Int = 0) = api.stayVisits(id, offset = offset).data
+    suspend fun stays(id: String, offset: Int = 0) = api.stays(id, offset = offset).data
+    suspend fun allStays(id: String): List<CampgroundStay> {
+        val result = mutableListOf<CampgroundStay>()
+        do {
+            val page = stays(id, result.size)
+            result.addAll(page.items)
+        } while (page.items.isNotEmpty() && result.size < page.total)
+        return result
+    }
+    suspend fun stayRating(trip: String, stay: String) = api.stayRating(trip, stay).data
     suspend fun activities(id: String, offset: Int = 0) = api.activities(id, offset = offset).data
     suspend fun template(offset: Int = 0) = api.template(offset = offset).data
     suspend fun checklist(id: String) = api.checklist(id).data
@@ -92,6 +103,10 @@ class AdventuresRepository(private val api: AdventuresService = RetrofitClient.a
     suspend fun createTrip(body: JsonObject) = api.createTrip(body).data
     suspend fun editTrip(id: String, body: JsonObject) = api.editTrip(id, body).data
     suspend fun deleteTrip(id: String) = api.deleteTrip(id)
+    suspend fun createStay(trip: String, body: JsonObject) = api.createStay(trip, body).data
+    suspend fun editStay(trip: String, stay: String, body: JsonObject) = api.editStay(trip, stay, body).data
+    suspend fun deleteStay(trip: String, stay: String) = api.deleteStay(trip, stay)
+    suspend fun saveStayRating(trip: String, stay: String, body: JsonObject) = api.saveStayRating(trip, stay, body).data
     suspend fun createCampground(body: JsonObject) = api.createCampground(body).data
     suspend fun editCampground(id: String, body: JsonObject) = api.editCampground(id, body).data
     suspend fun deleteCampground(id: String) = api.deleteCampground(id)
