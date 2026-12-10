@@ -18,6 +18,68 @@ import retrofit2.HttpException
 import retrofit2.converter.gson.GsonConverterFactory
 
 class AdventuresContractTest {
+    @Test fun child404OnlyRevokesWhenTripReadAlsoFails() = runBlocking {
+        fun http(code: Int) = HttpException(retrofit2.Response.error<Any>(code, "missing".toResponseBody()))
+        var checks = 0
+        val deletedPhoto = http(404)
+        assertNull(confirmedAccessFailure(deletedPhoto, "trip-1", false) { checks++; Unit })
+        assertEquals(1, checks)
+        assertEquals(404, confirmedAccessFailure(deletedPhoto, "trip-1", true) { checks++; Unit })
+        assertEquals(1, checks)
+        assertEquals(404, confirmedAccessFailure(deletedPhoto, "trip-1", false) { throw http(404) })
+        assertEquals(403, confirmedAccessFailure(deletedPhoto, "trip-1", false) { throw http(403) })
+        assertNull(confirmedAccessFailure(deletedPhoto, "trip-1", false) { throw java.io.IOException("offline") })
+        assertEquals(403, confirmedAccessFailure(http(403), "trip-1", false) { checks++; Unit })
+        assertEquals(1, checks)
+    }
+
+    @Test fun attendeeChoicesUseTheDeployedAdventuresRoute() = runBlocking {
+        val paths = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            paths += chain.request().url.encodedPath
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body("""{"success":true,"data":[{"id":"guest-1",
+                    "display_name":"Guest","email":"guest@example.invalid"}]}""".toResponseBody()).build()
+        }.build()
+        val service = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
+            .addConverterFactory(GsonConverterFactory.create()).build().create(AdventuresService::class.java)
+        assertEquals("Guest", AdventuresRepository(service).attendeeChoices().single().displayName)
+        assertEquals(listOf("/adventures/attendee-choices"), paths)
+    }
+
+    @Test fun attendeeContractPreservesOwnerAndReplacementSet() {
+        val trip = Gson().fromJson("""{"id":"trip-1","owner_user_id":"owner-1",
+            "attendee_user_ids":["owner-1","guest-1"]}""", Trip::class.java)
+        assertTrue(trip.isOwnedBy("owner-1"))
+        assertFalse(trip.isOwnedBy("guest-1"))
+        assertEquals(listOf("owner-1", "guest-1"), trip.attendeeUserIds)
+        val body = withAttendees(tripEditBody("Weekend", "", "", "", "", "Planned", ""),
+            listOf("guest-1", "guest-1", "guest-2"))
+        assertEquals(listOf("guest-1", "guest-2"), body.getAsJsonArray("attendee_user_ids").map { it.asString })
+        assertEquals(0, withAttendees(body, emptyList()).getAsJsonArray("attendee_user_ids").size())
+        assertEquals("Member former-1", attendeeLabel("former-1234", emptyList()))
+    }
+
+    @Test fun revokedTripClearsAllProtectedState() {
+        val previous = AdventuresUiState(currentUserId = "guest-1", detailId = "trip-1",
+            trip = Trip(id = "trip-1", ownerUserId = "owner-1"),
+            trips = listOf(Trip(id = "trip-1")),
+            photos = listOf(Photo("photo-1", "trip-1", "a.jpg", "image/jpeg", 2,
+                null, false, 0, "now", "now", false, "/thumb", "/original")),
+            summaryStays = mapOf("trip-1" to emptyList()),
+            calendarTrips = mapOf("trip-1" to Trip(id = "trip-1")))
+        assertFalse(previous.canEditTrip())
+        val cleared = previous.clearProtected("Access removed")
+        assertEquals("guest-1", cleared.currentUserId)
+        assertTrue(cleared.accessRevoked)
+        assertNull(cleared.trip)
+        assertNull(cleared.detailId)
+        assertTrue(cleared.trips.isEmpty())
+        assertTrue(cleared.photos.isEmpty())
+        assertTrue(cleared.summaryStays.isEmpty())
+        assertTrue(cleared.calendarTrips.isEmpty())
+    }
+
     @Test fun campgroundAddressRequiresStreetAndIncludesSavedLocation() {
         assertNull(campgroundAddress(null))
         assertNull(campgroundAddress(Campground(address = "  ", city = "Denver")))

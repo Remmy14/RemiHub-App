@@ -93,6 +93,10 @@ internal fun tripEditBody(title: String, description: String, destination: Strin
     "departure_date" to departure.ifBlank { null }, "intent" to intent,
     "notes" to notes.ifBlank { null })
 
+internal fun withAttendees(body: com.google.gson.JsonObject, ids: List<String>): com.google.gson.JsonObject = body.apply {
+    add("attendee_user_ids", com.google.gson.Gson().toJsonTree(ids.distinct()))
+}
+
 internal fun hasLegacyReservationDetails(trip: Trip?): Boolean =
     trip != null && trip.campgroundId == null &&
         (trip.campsiteNumber != null || trip.confirmationNumber != null || trip.reservationStatus != null ||
@@ -108,6 +112,11 @@ internal fun TripEditor(existing: Trip?, campgrounds: List<Campground>, model: A
     initialDate: LocalDate? = null, onDismiss: () -> Unit) {
     val state by model.ui.collectAsState()
     LaunchedEffect(Unit) { model.loadCampgroundsForEditor() }
+    LaunchedEffect(existing?.id) { model.loadAttendeeChoices() }
+    val initialAttendeeIds = remember(existing?.id) {
+        existing?.attendeeUserIds.orEmpty().filter { it != existing?.ownerUserId }.distinct()
+    }
+    val attendeeIds = remember(existing?.id) { mutableStateListOf<String>().also { it.addAll(initialAttendeeIds) } }
     var title by remember(existing?.id) { mutableStateOf(existing?.title ?: "") }
     var description by remember(existing?.id) { mutableStateOf(existing?.description ?: "") }
     var destination by remember(existing?.id) { mutableStateOf(existing?.destination ?: "") }
@@ -134,7 +143,12 @@ internal fun TripEditor(existing: Trip?, campgrounds: List<Campground>, model: A
     var reservationExpanded by remember(existing?.id) { mutableStateOf(false) }
     val editLegacyReservation = canEditLegacyReservation(existing, state.staysLoaded && state.detailId == existing?.id, state.stays)
     val validateReservation = existing == null || editLegacyReservation
+    val attendeeChanged = attendeeIds.toSet() != initialAttendeeIds.toSet()
+    val ineligibleSelected = attendeeIds.any { id -> state.attendeeChoices.none { it.id == id } }
+    val attendeeSaveAllowed = if (existing == null) state.attendeeChoicesLoaded else
+        !attendeeChanged || (state.attendeeChoicesLoaded && !ineligibleSelected)
     val valid = title.isNotBlank() && validTripDates(arrival, departure) &&
+        attendeeSaveAllowed &&
         (!validateReservation || length.isBlank() || (length.toDoubleOrNull()?.let { it > 0 && it <= 10000 } == true)) &&
         (!validateReservation || checkIn.isBlank() || Regex("^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$").matches(checkIn)) &&
         (!validateReservation || checkOut.isBlank() || Regex("^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$").matches(checkOut))
@@ -161,6 +175,23 @@ internal fun TripEditor(existing: Trip?, campgrounds: List<Campground>, model: A
                 tripDuration(arrival, departure)?.let { Text("${it.first} nights · ${it.second} calendar days") }
                 if (!validTripDates(arrival, departure)) Text("Set both dates, with departure on or after arrival.", color = MaterialTheme.colorScheme.error)
                 Choice("Trip plan", intent, listOf("Considering", "Planned", "Booked", "Cancelled")) { intent = it }
+                Text("Who's Attending?", style = MaterialTheme.typography.titleMedium)
+                Text("The trip owner is always included.")
+                if (!state.attendeeChoicesLoaded) TextButton(onClick = model::loadAttendeeChoices) { Text("Load eligible people") }
+                if (attendeeChanged && state.attendeeChoicesLoaded && ineligibleSelected)
+                    Text("Remove unavailable attendees before changing attendance.", color = MaterialTheme.colorScheme.error)
+                Text("${attendeeLabel(existing?.ownerUserId ?: state.currentUserId, state.attendeeChoices)} (owner)")
+                val choices = state.attendeeChoices.filter { it.id != (existing?.ownerUserId ?: state.currentUserId) }
+                val shownIds = (choices.map { it.id } + attendeeIds).distinct()
+                shownIds.forEach { id ->
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = id in attendeeIds, onCheckedChange = { checked ->
+                            if (checked && id !in attendeeIds) attendeeIds.add(id)
+                            else if (!checked) attendeeIds.remove(id)
+                        })
+                        Text(attendeeLabel(id, state.attendeeChoices))
+                    }
+                }
                 Input("Trip notes", notes, { notes = it }, 2)
                 if ((existing == null && campgroundId.isNotBlank()) || editLegacyReservation) TextButton(onClick = { reservationExpanded = !reservationExpanded }) {
                     Text(if (reservationExpanded) "Hide reservation details" else
@@ -184,6 +215,7 @@ internal fun TripEditor(existing: Trip?, campgrounds: List<Campground>, model: A
         }, confirmButton = {
             TextButton(onClick = {
                 val body = tripEditBody(title, description, destination, arrival, departure, intent, notes)
+                if (existing == null || attendeeChanged) withAttendees(body, attendeeIds.toList())
                 if ((existing == null && campgroundId.isNotBlank()) || editLegacyReservation) {
                     val reservation = patch(
                     "campsite_number" to campsite.ifBlank { null }, "confirmation_number" to confirmation.ifBlank { null },

@@ -75,6 +75,7 @@ fun monthGrid(month: YearMonth): List<LocalDate?> {
 }
 
 class AdventuresRepository(private val api: AdventuresService = RetrofitClient.adventuresService) {
+    suspend fun attendeeChoices() = api.attendeeChoices().data
     suspend fun dashboard(year: Int) = api.dashboard(year).data
     suspend fun calendar(month: YearMonth) = api.calendar(month.toString()).data
     suspend fun trips(kind: String, offset: Int = 0) = api.trips(kind, offset = offset).data

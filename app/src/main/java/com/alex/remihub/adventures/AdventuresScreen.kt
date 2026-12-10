@@ -39,8 +39,9 @@ private val tripKindLabels = listOf("Upcoming", "In progress", "History", "Unsch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AdventuresScreen(onBack: () -> Unit, model: AdventuresViewModel = viewModel()) {
+fun AdventuresScreen(userId: String, onBack: () -> Unit, model: AdventuresViewModel = viewModel()) {
     val state by model.ui.collectAsState()
+    LaunchedEffect(userId) { model.bindUser(userId) }
     var showTripEditor by remember { mutableStateOf(false) }
     var showCampgroundEditor by remember { mutableStateOf(false) }
     var showTemplate by remember { mutableStateOf(false) }
@@ -48,15 +49,33 @@ fun AdventuresScreen(onBack: () -> Unit, model: AdventuresViewModel = viewModel(
     var newTripDate by remember { mutableStateOf<LocalDate?>(null) }
     var editingCampground by remember { mutableStateOf<Campground?>(null) }
     var selectedCampgroundId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.accessRevoked) {
+        if (state.accessRevoked) {
+            showTripEditor = false
+            showCampgroundEditor = false
+            showTemplate = false
+            selectedCampgroundId = null
+        }
+    }
+    DisposableEffect(userId) { onDispose { model.bindUser("") } }
     val lifecycleOwner = LocalLifecycleOwner.current
-    val dashboardVisible = state.section == 0 && state.detailId == null &&
-        selectedCampgroundId == null && !showTemplate && !showTripEditor
-    LaunchedEffect(lifecycleOwner, dashboardVisible) {
-        if (dashboardVisible) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            model.refresh()
+    val editorOpen = showTripEditor || showCampgroundEditor
+    LaunchedEffect(lifecycleOwner, userId, editorOpen, selectedCampgroundId, showTemplate) {
+        if (!editorOpen) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            when {
+                showTemplate -> model.loadTemplate()
+                model.ui.value.detailId != null -> model.refreshTrip()
+                selectedCampgroundId != null -> model.showCampground(selectedCampgroundId!!)
+                else -> model.refresh()
+            }
             while (true) {
                 delay(60_000L)
-                model.refresh()
+                when {
+                    showTemplate -> model.loadTemplate()
+                    model.ui.value.detailId != null -> model.refreshTrip()
+                    selectedCampgroundId != null -> model.showCampground(selectedCampgroundId!!)
+                    else -> model.refresh()
+                }
             }
         }
     }
@@ -80,12 +99,12 @@ fun AdventuresScreen(onBack: () -> Unit, model: AdventuresViewModel = viewModel(
         topBar = {
             TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { TextButton(onClick = navigateBack) { Text("‹ Back") } },
-                actions = { if (state.detailId == null && !showTemplate && selectedCampgroundId == null) {
+                actions = { if (!state.accessRevoked && state.detailId == null && !showTemplate && selectedCampgroundId == null) {
                     TextButton(onClick = { editingTrip = null; newTripDate = null; showTripEditor = true }) { Text("+ Trip") }
                 } })
         },
         bottomBar = {
-            if (state.detailId == null && !showTemplate && selectedCampgroundId == null) {
+            if (!state.accessRevoked && state.detailId == null && !showTemplate && selectedCampgroundId == null) {
                 NavigationBar { sectionNames.forEachIndexed { index, name ->
                     NavigationBarItem(selected = state.section == index, onClick = { model.showSection(index) },
                         icon = { Text(listOf("⌂", "▦", "♧", "△")[index]) }, label = { Text(name) })
@@ -106,6 +125,7 @@ fun AdventuresScreen(onBack: () -> Unit, model: AdventuresViewModel = viewModel(
             state.notice?.let { Text(it, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(10.dp)) }
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             when {
+                state.accessRevoked -> Text("Adventure information is unavailable. Refresh to check access again.", Modifier.padding(16.dp))
                 showTemplate -> TemplateScreen(state, model)
                 state.detailId != null -> TripDetail(state, model,
                     onEdit = { editingTrip = state.trip; newTripDate = null; showTripEditor = true },
@@ -180,12 +200,14 @@ internal fun campgroundSummary(trip: Trip, stays: List<CampgroundStay>?): String
 internal fun TripCard(trip: Trip, model: AdventuresViewModel? = null,
     stays: List<CampgroundStay>? = null, onClick: () -> Unit) {
     LaunchedEffect(model, trip.id, stays) { if (model != null && stays == null) model.loadSummaryStays(trip.id) }
+    val relationship = if (trip.isOwnedBy(model?.ui?.value?.currentUserId.orEmpty())) "Owned" else "Attending"
     ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PrivatePhoto(trip.coverPhotoId?.let { "/adventures/trips/${trip.id}/photos/$it/thumbnail" },
-                trip.title, Modifier.size(92.dp))
+                trip.title, Modifier.size(92.dp), onFailure = { model?.verifyTripAccess(trip.id) })
             Column(Modifier.weight(1f).padding(12.dp)) {
                 Text(trip.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(relationship, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 trip.destination?.let { Text(it, maxLines = 1) }
                 val campgroundText = campgroundSummary(trip, stays)
                 if (campgroundText != null) Text(campgroundText)
@@ -226,11 +248,13 @@ private fun DashboardScreen(state: AdventuresUiState, model: AdventuresViewModel
                     ElevatedCard(onClick = { model.showTrip(focus.id) }, modifier = Modifier.fillMaxWidth()) {
                         Column {
                             PrivatePhoto(focus.coverPhotoId?.let { "/adventures/trips/${focus.id}/photos/$it/thumbnail" },
-                                focus.title, Modifier.fillMaxWidth().height(180.dp))
+                                focus.title, Modifier.fillMaxWidth().height(180.dp), onFailure = { model.verifyTripAccess(focus.id) })
                             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(if (focus.classification == "active") "YOUR ADVENTURE IS UNDERWAY" else "YOUR NEXT ADVENTURE",
                                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                                 Text(focus.title, style = MaterialTheme.typography.headlineMedium)
+                                Text(if (focus.isOwnedBy(state.currentUserId)) "Owned" else "Attending",
+                                    style = MaterialTheme.typography.labelMedium)
                                 Text(if (focus.classification == "active") "Trip day ${focus.tripDay ?: 1}"
                                     else "${focus.daysUntilArrival ?: 0} DAYS TO GO", style = MaterialTheme.typography.displaySmall,
                                     fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -301,8 +325,13 @@ private fun CalendarScreen(state: AdventuresUiState, model: AdventuresViewModel,
         val listed = if (selected == null) entries else entries.filter { !selected!!.isBefore(LocalDate.parse(it.arrivalDate)) && !selected!!.isAfter(LocalDate.parse(it.departureDate)) }
         if (listed.isEmpty()) item { EmptyState("No trips on this date", "Choose another date or plan an adventure.") { onAdd(selected) } }
         items(listed, key = { it.id }) { entry ->
+            LaunchedEffect(entry.id, state.month, state.calendarTrips[entry.id]) { model.loadCalendarTrip(entry.id) }
             ElevatedCard(onClick = { model.showTrip(entry.id) }) { Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Text(entry.title, style = MaterialTheme.typography.titleMedium)
+                state.calendarTrips[entry.id]?.let { trip ->
+                    Text(if (trip.isOwnedBy(state.currentUserId)) "Owned" else "Attending",
+                        style = MaterialTheme.typography.labelSmall)
+                }
                 Text("${entry.arrivalDate} – ${entry.departureDate} · ${entry.state}")
                 val stays = state.calendarStays[entry.id]
                 if (selected != null && stays != null) {

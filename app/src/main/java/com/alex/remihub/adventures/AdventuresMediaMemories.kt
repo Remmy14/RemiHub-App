@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun PhotosSection(state: AdventuresUiState, model: AdventuresViewModel) {
     val trip = state.trip ?: return
+    val canEdit = state.canEditTrip()
     val context = LocalContext.current
     var selected by remember { mutableStateOf<Photo?>(null) }
     var deleting by remember { mutableStateOf<Photo?>(null) }
@@ -45,21 +46,21 @@ internal fun PhotosSection(state: AdventuresUiState, model: AdventuresViewModel)
         }
         state.uploadProgress?.let { Text(it, Modifier.padding(12.dp)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            if (canEdit) Button(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 enabled = !state.busy) { Text("Add photos") }
             Text("${state.photosTotal} photos", Modifier.padding(8.dp))
         }
         if (state.photos.isEmpty() && state.photoError == null) {
-            EmptyState("Add your camping photographs", "Build a gallery of the moments you want to remember.") {
+            if (canEdit) EmptyState("Add your camping photographs", "Build a gallery of the moments you want to remember.") {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
+            } else Text("No photos yet", Modifier.padding(16.dp))
         } else {
             LazyVerticalGrid(columns = GridCells.Adaptive(110.dp), modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(8.dp)) {
                 gridItems(state.photos, key = { it.id }) { photo ->
                     Column(Modifier.padding(3.dp).clickable { selected = photo }) {
                         PrivatePhoto(photo.thumbnailUrl, photo.caption ?: "Camping photograph", Modifier.fillMaxWidth().height(110.dp),
-                            retryKey = imageRetry, onFailure = { byteError = true })
+                            retryKey = imageRetry, onFailure = { byteError = true; model.verifyTripAccess(trip.id) })
                         Text((if (photo.isCover) "Cover · " else "") + (if (photo.favorite) "★ " else "") + (photo.caption ?: ""),
                             maxLines = 2, style = MaterialTheme.typography.labelSmall)
                     }
@@ -74,19 +75,19 @@ internal fun PhotosSection(state: AdventuresUiState, model: AdventuresViewModel)
         AlertDialog(onDismissRequest = { selected = null }, title = { Text(photo.caption ?: "Photograph") },
             text = { Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
                 PrivatePhoto(photo.originalUrl, photo.caption ?: "Camping photograph", Modifier.fillMaxWidth().height(300.dp),
-                    retryKey = imageRetry, onFailure = { byteError = true })
+                    retryKey = imageRetry, onFailure = { byteError = true; model.verifyTripAccess(trip.id) })
                 Text("${photo.originalFilename} · ${photo.byteSize / 1024} KiB")
-                Row { TextButton(onClick = { caption = photo.caption ?: ""; captionEdit = photo; selected = null }) { Text("Caption") }
+                if (canEdit) Row { TextButton(onClick = { caption = photo.caption ?: ""; captionEdit = photo; selected = null }) { Text("Caption") }
                     TextButton(onClick = { model.mutate(photo = true) { editPhoto(trip.id, photo.id, patch("favorite" to !photo.favorite)) }; selected = null }) { Text(if (photo.favorite) "Unfavorite" else "Favorite") } }
-                TextButton(onClick = { order = photo.displayOrder.toString(); orderEdit = photo; selected = null }) { Text("Change order") }
-                Row { TextButton(onClick = { model.mutate(photo = true) { setCover(trip.id, photo.id) }; selected = null }) { Text("Set cover") }
+                if (canEdit) TextButton(onClick = { order = photo.displayOrder.toString(); orderEdit = photo; selected = null }) { Text("Change order") }
+                if (canEdit) Row { TextButton(onClick = { model.mutate(photo = true) { setCover(trip.id, photo.id) }; selected = null }) { Text("Set cover") }
                     if (photo.isCover) TextButton(onClick = { model.mutate(photo = true) { clearCover(trip.id) }; selected = null }) { Text("Clear cover") }
                 }
                 Row { TextButton(onClick = { downloadTarget = photo; downloader.launch(photo.originalFilename) }) { Text("Download") }
-                    TextButton(onClick = { deleting = photo; selected = null }) { Text("Delete") } }
+                    if (canEdit) TextButton(onClick = { deleting = photo; selected = null }) { Text("Delete") } }
             } }, confirmButton = { TextButton(onClick = { selected = null }) { Text("Close") } })
     }
-    captionEdit?.let { photo ->
+    captionEdit?.takeIf { canEdit }?.let { photo ->
         AlertDialog(onDismissRequest = { captionEdit = null }, title = { Text("Photo caption") },
             text = { Input("Caption", caption, { caption = it }, 2) },
             confirmButton = { TextButton(onClick = {
@@ -94,7 +95,7 @@ internal fun PhotosSection(state: AdventuresUiState, model: AdventuresViewModel)
             }, enabled = caption.length <= 4000 && !state.busy) { Text("Save") } },
             dismissButton = { TextButton(onClick = { captionEdit = null }) { Text("Cancel") } })
     }
-    orderEdit?.let { photo ->
+    orderEdit?.takeIf { canEdit }?.let { photo ->
         AlertDialog(onDismissRequest = { orderEdit = null }, title = { Text("Photo order") },
             text = { Input("Order (0 or higher)", order, { order = it }) },
             confirmButton = { TextButton(onClick = {
@@ -102,13 +103,14 @@ internal fun PhotosSection(state: AdventuresUiState, model: AdventuresViewModel)
             }, enabled = (order.toIntOrNull()?.let { it >= 0 } == true) && !state.busy) { Text("Save") } },
             dismissButton = { TextButton(onClick = { orderEdit = null }) { Text("Cancel") } })
     }
-    deleting?.let { photo -> ConfirmDialog("Delete photo?", "This also removes its links from memories and clears the cover if selected.",
+    deleting?.takeIf { canEdit }?.let { photo -> ConfirmDialog("Delete photo?", "This also removes its links from memories and clears the cover if selected.",
         onDismiss = { deleting = null }) { model.mutate(photo = true, onSuccess = { deleting = null }) { deletePhoto(trip.id, photo.id) } } }
 }
 
 @Composable
 internal fun MemoriesSection(state: AdventuresUiState, model: AdventuresViewModel) {
     val trip = state.trip ?: return
+    val canEdit = state.canEditTrip()
     var editingMemory by remember { mutableStateOf<Memory?>(null) }
     var showMemoryEditor by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Memory?>(null) }
@@ -116,23 +118,32 @@ internal fun MemoriesSection(state: AdventuresUiState, model: AdventuresViewMode
     var ratingTarget by remember(trip.id) { mutableStateOf<String?>(null) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Text("A place for the stories behind the trip", style = MaterialTheme.typography.titleLarge) }
-        item { ElevatedCard(onClick = { showJournal = true }) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        item { ElevatedCard(onClick = { if (canEdit) showJournal = true }) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text("Trip journal", style = MaterialTheme.typography.titleMedium)
             Text(state.journal?.overallSummary ?: "Write about the adventure, the good parts, and what to remember next time.", maxLines = 3)
-            Text("Write or edit →", color = MaterialTheme.colorScheme.primary)
+            if (canEdit) Text("Write or edit →", color = MaterialTheme.colorScheme.primary)
+            else state.journal?.let { journal ->
+                listOf("Favorite part" to journal.favoritePart, "Family enjoyed" to journal.familyEnjoyed,
+                    "Went well" to journal.wentWell, "Could improve" to journal.couldImprove,
+                    "Do differently" to journal.doDifferently, "Problems" to journal.problems,
+                    "Notes" to journal.notes, "Would visit again" to journal.wouldVisitAgain?.toString())
+                    .forEach { (label, value) -> if (!value.isNullOrBlank()) Text("$label: $value") }
+            }
         } } }
-        item { ElevatedCard(onClick = { ratingTarget = "trip" }) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        item { ElevatedCard(onClick = { if (canEdit) ratingTarget = "trip" }) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text("Adventure rating", style = MaterialTheme.typography.titleMedium)
             Text(state.rating?.overall?.let { "$it / 5 overall" } ?: "Add optional ratings and a review")
+            if (!canEdit) RatingReadOnly(state.rating)
         } } }
         items(state.stays, key = { "rating-${it.id}" }) { stay ->
-            ElevatedCard(onClick = { if (state.stayRatings.containsKey(stay.id)) ratingTarget = stay.id }) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            ElevatedCard(onClick = { if (canEdit && state.stayRatings.containsKey(stay.id)) ratingTarget = stay.id }) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Text("Rate ${stay.campgroundName}", style = MaterialTheme.typography.titleMedium)
                 Text(tripDateLabel(stay.arrivalDate, stay.departureDate))
                 Text(if (!state.stayRatings.containsKey(stay.id)) {
                     if (state.stayRatingError == null) "Loading rating…" else "Rating unavailable"
                 } else
                     state.stayRatings[stay.id]?.overall?.let { "$it / 5 overall" } ?: "Add optional ratings and a review")
+                if (!canEdit) RatingReadOnly(state.stayRatings[stay.id])
             } }
         }
         if (state.stayRatingError != null && state.stays.any { !state.stayRatings.containsKey(it.id) }) item {
@@ -141,7 +152,7 @@ internal fun MemoriesSection(state: AdventuresUiState, model: AdventuresViewMode
         }
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Favorite memories", style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = { editingMemory = null; showMemoryEditor = true }) { Text("+ Add") }
+            if (canEdit) TextButton(onClick = { editingMemory = null; showMemoryEditor = true }) { Text("+ Add") }
         } }
         if (state.memories.isEmpty()) item { Text("No memories yet. Record a favorite moment whenever you like.") }
         items(state.memories, key = { it.id }) { memory -> ElevatedCard(Modifier.fillMaxWidth()) {
@@ -152,22 +163,33 @@ internal fun MemoriesSection(state: AdventuresUiState, model: AdventuresViewMode
                 memory.longText?.let { Text(it) }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     memory.photoIds.mapNotNull { id -> state.photos.firstOrNull { it.id == id } }.forEach { photo ->
-                        PrivatePhoto(photo.thumbnailUrl, memory.title, Modifier.size(70.dp).padding(2.dp))
+                        PrivatePhoto(photo.thumbnailUrl, memory.title, Modifier.size(70.dp).padding(2.dp),
+                            onFailure = { model.verifyTripAccess(trip.id) })
                     }
                 }
-                Row { TextButton(onClick = { editingMemory = memory; showMemoryEditor = true }) { Text("Edit") }
+                if (canEdit) Row { TextButton(onClick = { editingMemory = memory; showMemoryEditor = true }) { Text("Edit") }
                     TextButton(onClick = { deleting = memory }) { Text("Delete") } }
             }
         } }
         if (state.memories.size < state.memoriesTotal) item { TextButton(onClick = model::moreMemories) { Text("Load more memories") } }
     }
-    if (showJournal) JournalEditor(trip.id, state, model) { showJournal = false }
-    ratingTarget?.let { target -> RatingEditor(trip.id, target.takeUnless { it == "trip" },
+    if (canEdit && showJournal) JournalEditor(trip.id, state, model) { showJournal = false }
+    ratingTarget?.takeIf { canEdit }?.let { target -> RatingEditor(trip.id, target.takeUnless { it == "trip" },
         if (target == "trip") state.rating else state.stayRatings[target], state, model) { ratingTarget = null } }
-    if (showMemoryEditor) MemoryEditor(trip.id, editingMemory, state, model) { showMemoryEditor = false }
-    deleting?.let { memory -> ConfirmDialog("Delete memory?", memory.title, onDismiss = { deleting = null }) {
+    if (canEdit && showMemoryEditor) MemoryEditor(trip.id, editingMemory, state, model) { showMemoryEditor = false }
+    deleting?.takeIf { canEdit }?.let { memory -> ConfirmDialog("Delete memory?", memory.title, onDismiss = { deleting = null }) {
         model.mutate(onSuccess = { deleting = null }) { deleteMemory(trip.id, memory.id) }
     } }
+}
+
+@Composable
+private fun RatingReadOnly(rating: Rating?) {
+    if (rating == null) return
+    listOf("Campsite" to rating.campsiteQuality, "Facilities" to rating.facilities,
+        "Activities" to rating.activities, "Family friendliness" to rating.familyFriendliness)
+        .forEach { (label, value) -> if (value != null) Text("$label: $value / 5") }
+    rating.wouldReturn?.let { Text("Would return: $it") }
+    rating.review?.let { Text(it) }
 }
 
 @Composable

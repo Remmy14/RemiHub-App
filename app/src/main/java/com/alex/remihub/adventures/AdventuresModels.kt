@@ -15,6 +15,8 @@ data class Campground(
 )
 data class Trip(
     val id: String = "", val title: String = "", val description: String? = null,
+    @SerializedName("owner_user_id") val ownerUserId: String = "",
+    @SerializedName("attendee_user_ids") val attendeeUserIds: List<String> = emptyList(),
     val destination: String? = null, @SerializedName("campground_id") val campgroundId: String? = null,
     @SerializedName("campground_name") val campgroundName: String? = null,
     @SerializedName("arrival_date") val arrivalDate: String? = null,
@@ -38,6 +40,12 @@ data class Trip(
     @SerializedName("trip_day") val tripDay: Int? = null,
     @SerializedName("updated_at") val updatedAt: String? = null
 )
+data class AttendeeChoice(val id: String, @SerializedName("display_name") val displayName: String?, val email: String)
+
+internal fun Trip.isOwnedBy(userId: String): Boolean = ownerUserId.isNotBlank() && ownerUserId == userId
+internal fun attendeeLabel(id: String, choices: List<AttendeeChoice>): String =
+    choices.firstOrNull { it.id == id }?.let { it.displayName?.takeIf(String::isNotBlank) ?: it.email }
+        ?: "Member ${id.take(8)}"
 data class CampgroundStay(
     val id: String = "", @SerializedName("trip_id") val tripId: String = "",
     @SerializedName("campground_id") val campgroundId: String = "",

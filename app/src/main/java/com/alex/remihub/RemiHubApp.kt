@@ -196,7 +196,8 @@ fun RemiHubApp(
     }
     val defaultModules = remember(isAdmin, authenticatedUser.modules) {
         defaultRemiHubModules(includeAgent = isAdmin).filter { module ->
-            module.route != Screen.Challenges.route || isAdmin || authenticatedUser.modules?.contains("fitness_challenges") == true
+            (module.route != Screen.Challenges.route || isAdmin || authenticatedUser.modules?.contains("fitness_challenges") == true) &&
+                (module.route != Screen.Adventures.route || isAdmin || authenticatedUser.modules?.contains("adventures") == true)
         }
     }
     var fitnessRefreshToken by remember { mutableStateOf(0) }
@@ -382,7 +383,8 @@ fun RemiHubApp(
         }
         composable(Screen.Mead.route) { MeadScreen() }
         composable(Screen.BlueJackets.route) { BlueJacketsScreen() }
-        composable(Screen.Adventures.route) { AdventuresScreen(onBack = { navController.popBackStack() }) }
+        if (isAdmin || authenticatedUser.modules?.contains("adventures") == true)
+            composable(Screen.Adventures.route) { AdventuresScreen(authenticatedUser.id, onBack = { navController.popBackStack() }) }
         if (isAdmin) {
             composable(Screen.Agent.route) { AgentScreen() }
         }

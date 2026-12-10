@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import retrofit2.HttpException
 import java.time.YearMonth
 import java.time.Clock
 import java.time.ZoneId
@@ -24,6 +25,10 @@ internal fun dashboardYear(selectedYear: Int?, clock: Clock = Clock.systemUTC())
     selectedYear ?: adventuresCurrentYear(clock)
 
 data class AdventuresUiState(
+    val currentUserId: String = "", val attendeeChoices: List<AttendeeChoice> = emptyList(),
+    val attendeeChoicesLoaded: Boolean = false,
+    val calendarTrips: Map<String, Trip> = emptyMap(),
+    val accessRevoked: Boolean = false,
     val section: Int = 0, val detailId: String? = null, val detailTab: Int = 0,
     val dashboard: Dashboard? = null, val month: YearMonth = adventuresCurrentMonth(),
     val selectedDashboardYear: Int? = null,
@@ -46,6 +51,17 @@ data class AdventuresUiState(
     val loadingMore: Boolean = false, val busy: Boolean = false,
     val uploadProgress: String? = null,
     val error: String? = null, val photoError: String? = null, val notice: String? = null
+)
+
+internal fun AdventuresUiState.canEditTrip(): Boolean = trip?.isOwnedBy(currentUserId) == true
+
+internal fun AdventuresUiState.clearProtected(message: String): AdventuresUiState =
+    AdventuresUiState(currentUserId = currentUserId, section = section, month = month,
+        tripKind = tripKind, error = message, accessRevoked = true)
+
+internal fun AdventuresUiState.clearTripCollections(): AdventuresUiState = copy(
+    dashboard = null, calendar = emptyList(), calendarTrips = emptyMap(), calendarStays = emptyMap(),
+    trips = emptyList(), tripsTotal = 0, summaryStays = emptyMap(), loadingMore = false
 )
 
 internal fun AdventuresUiState.selectTrip(id: String?): AdventuresUiState = copy(
@@ -88,6 +104,24 @@ internal inline fun AdventuresUiState.ifCurrentTripRead(
 ): AdventuresUiState = if (detailId == token.tripId && token.contextGeneration == currentContextGeneration &&
     token.resourceGeneration == currentResourceGeneration) change(this) else this
 
+/** A child 404 can mean that only the photo, stay, or activity was deleted. */
+internal suspend fun confirmedAccessFailure(
+    error: Exception, tripId: String?, directTripRead: Boolean,
+    readTrip: suspend (String) -> Unit
+): Int? {
+    val code = (error as? HttpException)?.code() ?: return null
+    if (code == 401 || code == 403) return code
+    if (code != 404 || tripId == null) return null
+    if (directTripRead) return 404
+    return try {
+        readTrip(tripId)
+        null
+    } catch (cancel: CancellationException) { throw cancel }
+    catch (verification: HttpException) {
+        verification.code().takeIf { it == 401 || it == 403 || it == 404 }
+    } catch (_: Exception) { null }
+}
+
 class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRepository()) : ViewModel() {
     private val state = MutableStateFlow(AdventuresUiState())
     val ui = state.asStateFlow()
@@ -102,7 +136,10 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     private val tripReadGenerations = mutableMapOf<TripRead, Long>()
     private var foregroundTripLoad: TripReadToken? = null
     private var summaryGeneration = 0L
+    private var choicesGeneration = 0L
+    private var userGeneration = 0L
     private val summaryLoading = mutableMapOf<String, Long>()
+    private val verifyingTrips = mutableSetOf<String>()
     private val deferredOutcomes = mutableMapOf<String, Pair<String, Boolean>>()
 
     private fun nextTripRead(resource: TripRead): Long = (tripReadGenerations[resource] ?: 0L).plus(1).also {
@@ -132,7 +169,62 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
         state.update { if (outcome.second) it.copy(error = outcome.first) else it.copy(notice = outcome.first) }
     }
 
-    init { refresh() }
+    fun bindUser(userId: String) {
+        if (state.value.currentUserId == userId) return
+        userGeneration++
+        invalidateAllReads()
+        state.value = AdventuresUiState(currentUserId = userId)
+        if (userId.isNotBlank()) refresh()
+    }
+
+    private fun invalidateAllReads() {
+        contextGeneration++
+        dashboardGeneration++
+        calendarGeneration++
+        calendarStaysGeneration++
+        tripsGeneration++
+        campgroundsGeneration++
+        campgroundGeneration++
+        templateGeneration++
+        choicesGeneration++
+        summaryGeneration++
+        summaryLoading.clear()
+        verifyingTrips.clear()
+        tripReadGenerations.keys.toList().forEach { nextTripRead(it) }
+        deferredOutcomes.clear()
+    }
+
+    private suspend fun handleDenied(error: Exception, tripId: String? = null, directTripRead: Boolean = false): Boolean {
+        val initialCode = (error as? HttpException)?.code() ?: return false
+        if (initialCode == 404 && state.value.detailId != null && state.value.detailId != tripId) return true
+        val session = userGeneration
+        val context = contextGeneration
+        val code = confirmedAccessFailure(error, tripId, directTripRead) { repo.trip(it); Unit } ?: return false
+        if (session != userGeneration || context != contextGeneration) return true
+        invalidateAllReads()
+        val message = when (code) {
+            401 -> "Your session expired. Sign in again."
+            403 -> "Adventures access is no longer available."
+            else -> "This adventure is no longer available."
+        }
+        state.update { it.clearProtected(message) }
+        return true
+    }
+
+    fun loadAttendeeChoices() {
+        val generation = ++choicesGeneration
+        state.update { it.copy(attendeeChoicesLoaded = false) }
+        viewModelScope.launch {
+            try {
+                val choices = repo.attendeeChoices()
+                state.update { if (choicesGeneration == generation) it.copy(attendeeChoices = choices, attendeeChoicesLoaded = true) else it }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) {
+                if (choicesGeneration == generation && !handleDenied(error))
+                    state.update { it.copy(error = repo.message(error)) }
+            }
+        }
+    }
 
     fun showSection(section: Int) {
         contextGeneration++
@@ -197,7 +289,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
                     state.update { if (calendarStaysGeneration == generation && it.section == 1 && it.month == month)
                         it.copy(calendarStays = it.calendarStays + (id to stays)) else it }
                 } catch (cancel: CancellationException) { throw cancel }
-                catch (_: Exception) { /* Trip calendar remains available if stay details fail. */ }
+                catch (error: Exception) { if (calendarStaysGeneration == generation) handleDenied(error, id) }
             }
         }
     }
@@ -222,27 +314,60 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
                         .takeLast(100).toMap())
                 }
             } catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { /* A summary failure must not hide a trip. */ }
+            catch (error: Exception) { if (summaryGeneration == generation) handleDenied(error, tripId) }
             finally { if (summaryLoading[tripId] == generation) summaryLoading.remove(tripId) }
         }
     }
 
     fun refresh() {
+        if (state.value.currentUserId.isBlank()) return
+        // A failed refresh must not leave a previously authorized trip visible in another section.
+        dashboardGeneration++
+        calendarGeneration++
+        calendarStaysGeneration++
+        tripsGeneration++
+        summaryGeneration++
+        summaryLoading.clear()
+        state.update { it.clearTripCollections() }
         when (state.value.section) {
             0 -> { val generation = ++dashboardGeneration; val year = dashboardYear(state.value.selectedDashboardYear)
                 state.update { if (it.dashboard?.summary?.year != year) it.copy(dashboard = null) else it }
                 load({ dashboardGeneration == generation && state.value.section == 0 }) {
                 val dashboard = repo.dashboard(year)
-                state.update { if (dashboardGeneration == generation && it.section == 0) it.copy(dashboard = dashboard) else it }
+                state.update { if (dashboardGeneration == generation && it.section == 0) it.copy(dashboard = dashboard, accessRevoked = false) else it }
             } }
             1 -> { val month = state.value.month; val generation = ++calendarGeneration
+                state.update { it.copy(calendarTrips = emptyMap(), calendarStays = emptyMap()) }
                 load({ calendarGeneration == generation && state.value.section == 1 && state.value.month == month }) {
                     val calendar = repo.calendar(month)
-                    state.update { it.applyCalendar(month, generation, calendarGeneration, calendar) }
+                    state.update { it.applyCalendar(month, generation, calendarGeneration, calendar).let { updated ->
+                        if (updated !== it) updated.copy(accessRevoked = false) else it } }
                 }
             }
-            2 -> { val kind = state.value.tripKind; val generation = ++tripsGeneration; state.update { it.copy(loadingMore = false) }; load({ tripsGeneration == generation && state.value.section == 2 }) { val page = repo.trips(kind); state.update { if (tripsGeneration == generation && it.tripKind == kind && it.section == 2) it.copy(trips = page.items, tripsTotal = page.total) else it } } }
-            3 -> { val generation = ++campgroundsGeneration; state.update { it.copy(loadingMore = false) }; load({ campgroundsGeneration == generation && state.value.section == 3 }) { val page = repo.campgrounds(); state.update { if (campgroundsGeneration == generation && it.section == 3) it.copy(campgrounds = page.items, campgroundsTotal = page.total) else it } } }
+            2 -> { val kind = state.value.tripKind; val generation = ++tripsGeneration; state.update { it.copy(loadingMore = false) }; load({ tripsGeneration == generation && state.value.section == 2 }) { val page = repo.trips(kind); state.update { if (tripsGeneration == generation && it.tripKind == kind && it.section == 2) it.copy(trips = page.items, tripsTotal = page.total, accessRevoked = false) else it } } }
+            3 -> { val generation = ++campgroundsGeneration; state.update { it.copy(loadingMore = false) }; load({ campgroundsGeneration == generation && state.value.section == 3 }) { val page = repo.campgrounds(); state.update { if (campgroundsGeneration == generation && it.section == 3) it.copy(campgrounds = page.items, campgroundsTotal = page.total, accessRevoked = false) else it } } }
+        }
+    }
+    fun loadCalendarTrip(id: String) {
+        if (state.value.calendarTrips.containsKey(id)) return
+        val generation = calendarGeneration
+        viewModelScope.launch {
+            try {
+                val trip = repo.trip(id)
+                state.update { if (calendarGeneration == generation && it.calendar.any { entry -> entry.id == id })
+                    it.copy(calendarTrips = it.calendarTrips + (id to trip)) else it }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) { if (calendarGeneration == generation) handleDenied(error, id, directTripRead = true) }
+        }
+    }
+    fun verifyTripAccess(id: String) {
+        if (!verifyingTrips.add(id)) return
+        val generation = contextGeneration
+        viewModelScope.launch {
+            try { repo.trip(id) }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) { if (contextGeneration == generation) handleDenied(error, id, directTripRead = true) }
+            finally { verifyingTrips.remove(id) }
         }
     }
     fun moreTrips() {
@@ -284,7 +409,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
                     val campground = repo.campground(campgroundId)
                     updateTripRead(token) { it.copy(stayCampgrounds = it.stayCampgrounds + (campgroundId to campground)) }
                 } catch (cancel: CancellationException) { throw cancel }
-                catch (_: Exception) { /* A missing address must not hide the stay. */ }
+                catch (error: Exception) { if (currentTripRead(token) && handleDenied(error, id)) return@loadTrip }
             }
             if (currentTripRead(token) && state.value.detailTab == 4) refreshStayRatings()
         }
@@ -300,6 +425,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
                     updateTripRead(token) { it.copy(stayRatings = it.stayRatings + (stay.id to rating)) }
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (error: Exception) {
+                    if (currentTripRead(token) && handleDenied(error, id)) return@loadTrip
                     updateTripRead(token) { it.copy(stayRatingError = it.stayRatingError ?: repo.message(error)) }
                 }
             }
@@ -396,20 +522,26 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     }
     fun uploadPhotos(resolver: ContentResolver, uris: List<Uri>, setAsCover: Boolean = false) {
         val id = state.value.detailId ?: return
+        if (!state.value.canEditTrip()) return
         if (state.value.busy || uris.isEmpty()) return
         val originGeneration = contextGeneration
+        val session = userGeneration
         viewModelScope.launch {
+            if (session != userGeneration) return@launch
             state.update { it.ifTrip(id) { current -> current.copy(busy = true, photoError = null) } }
             try {
                 uris.forEachIndexed { index, uri ->
+                    if (session != userGeneration) return@launch
                     state.update { it.ifTrip(id) { current -> current.copy(uploadProgress = "Uploading ${index + 1} of ${uris.size}…") } }
                     val photo = repo.upload(id, resolver, uri)
                     if (setAsCover && index == 0) repo.setCover(id, photo.id)
                 }
+                if (session != userGeneration) return@launch
                 state.update { it.ifTrip(id) { current -> current.copy(notice = if (setAsCover) "Cover photo added" else "Photos uploaded") } }
-                if (state.value.detailId == id) refreshTrip()
+                if (session == userGeneration && state.value.detailId == id) refreshTrip()
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
+                if (session != userGeneration || handleDenied(error, id)) return@launch
                 if (contextGeneration == originGeneration && state.value.detailId == id) {
                     val token = TripReadToken(id, originGeneration, TripRead.PHOTOS, nextTripRead(TripRead.PHOTOS))
                     try {
@@ -425,30 +557,38 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     }
     fun downloadPhoto(photo: Photo, resolver: ContentResolver, destination: Uri) {
         if (state.value.busy || state.value.detailId != photo.tripId) return
+        val session = userGeneration
         viewModelScope.launch {
+            if (session != userGeneration) return@launch
             state.update { it.copy(busy = true, photoError = null) }
             try {
                 val bytes = repo.download(photo.tripId, photo.id)
+                if (session != userGeneration) { bytes.close(); return@launch }
                 withContext(Dispatchers.IO) {
                     resolver.openOutputStream(destination)?.use { output -> bytes.use { it.byteStream().copyTo(output) } }
                         ?: throw java.io.IOException("Cannot save the selected photograph")
                 }
-                state.update { it.ifTrip(photo.tripId) { current -> current.copy(notice = "Photograph saved") } }
+                if (session == userGeneration) state.update { it.ifTrip(photo.tripId) { current -> current.copy(notice = "Photograph saved") } }
             } catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { state.update { it.ifTrip(photo.tripId) { current -> current.copy(photoError = repo.message(error)) } } }
+            catch (error: Exception) { if (session == userGeneration && state.value.detailId == photo.tripId && !handleDenied(error, photo.tripId)) state.update { it.ifTrip(photo.tripId) { current -> current.copy(photoError = repo.message(error)) } } }
             finally { state.update { it.copy(busy = false) } }
         }
     }
     fun mutate(message: String = "Saved", photo: Boolean = false, deferToSection: Boolean = false,
         onSuccess: () -> Unit = {}, action: suspend AdventuresRepository.() -> Unit) {
         if (state.value.busy) return
+        if (state.value.detailId != null && !state.value.canEditTrip()) return
         val origin = contextKey()
+        val originTripId = state.value.detailId
         val outcomeKey = if (deferToSection) "section:${state.value.section}" else origin
         val generation = contextGeneration
+        val session = userGeneration
         viewModelScope.launch {
+            if (session != userGeneration) return@launch
             state.update { it.copy(busy = true, error = null, photoError = null, notice = null) }
             try {
                 repo.action()
+                if (session != userGeneration) return@launch
                 summaryGeneration++
                 summaryLoading.clear()
                 state.update { it.copy(summaryStays = emptyMap()) }
@@ -462,6 +602,8 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
                 } else deferredOutcomes[outcomeKey] = message to false
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
+                if (session != userGeneration) return@launch
+                if (handleDenied(error, originTripId)) return@launch
                 val problem = repo.message(error)
                 if (contextGeneration == generation && contextKey() == origin) {
                     state.update { if (photo) it.copy(photoError = problem) else it.copy(error = problem) }
@@ -475,7 +617,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
             state.update { it.copy(loading = true, error = null) }
             try { action() }
             catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { if (isCurrent()) state.update { it.copy(error = repo.message(error)) } }
+            catch (error: Exception) { if (isCurrent() && !handleDenied(error)) state.update { it.copy(error = repo.message(error)) } }
             finally { if (isCurrent()) state.update { it.copy(loading = false) } }
         }
     }
@@ -492,6 +634,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
             try { action(token) }
             catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
+                if (currentTripRead(token) && handleDenied(error, id, directTripRead = resource == TripRead.DETAILS)) return@launch
                 if (photo || resource == TripRead.STAYS || resource == TripRead.STAY_RATINGS || foregroundTripLoad == token) updateTripRead(token) {
                     when {
                         photo -> it.copy(photoError = repo.message(error))
@@ -515,7 +658,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
             updateTripRead(token) { it.copy(loadingMore = true) }
             try { action() }
             catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { updateTripRead(token) { if (photo) it.copy(photoError = repo.message(error)) else it.copy(error = repo.message(error)) } }
+            catch (error: Exception) { if (currentTripRead(token) && !handleDenied(error, token.tripId)) updateTripRead(token) { if (photo) it.copy(photoError = repo.message(error)) else it.copy(error = repo.message(error)) } }
             finally { updateTripRead(token) { it.copy(loadingMore = false) } }
         }
     }
@@ -525,7 +668,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
             state.update { it.copy(loadingMore = true) }
             try { action() }
             catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { if (isCurrent()) state.update { it.copy(error = repo.message(error)) } }
+            catch (error: Exception) { if (isCurrent() && !handleDenied(error)) state.update { it.copy(error = repo.message(error)) } }
             finally { if (isCurrent()) state.update { it.copy(loadingMore = false) } }
         }
     }

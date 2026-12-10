@@ -32,12 +32,14 @@ internal fun stayMoveLabel(previous: CampgroundStay, next: CampgroundStay): Stri
 @Composable
 internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, onEdit: () -> Unit, onTemplate: () -> Unit) {
     val trip = state.trip ?: return
+    val canEdit = state.canEditTrip()
+    LaunchedEffect(trip.id) { model.loadAttendeeChoices() }
     val context = LocalContext.current
     var pickingCoverForTrip by remember { mutableStateOf<String?>(null) }
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val targetTripId = pickingCoverForTrip
         pickingCoverForTrip = null
-        if (uri != null && targetTripId == model.ui.value.detailId) {
+        if (uri != null && targetTripId == model.ui.value.detailId && model.ui.value.canEditTrip()) {
             model.uploadPhotos(context.contentResolver, listOf(uri), setAsCover = true)
         }
     }
@@ -55,16 +57,16 @@ internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, on
                 item {
                     if (trip.coverPhotoId != null) PrivatePhoto(
                         "/adventures/trips/${trip.id}/photos/${trip.coverPhotoId}/thumbnail", trip.title,
-                        Modifier.fillMaxWidth().height(210.dp))
+                        Modifier.fillMaxWidth().height(210.dp), onFailure = { model.verifyTripAccess(trip.id) })
                     else Box(Modifier.fillMaxWidth().height(210.dp)
                         .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .clickable(enabled = !state.busy) {
+                        .clickable(enabled = canEdit && !state.busy) {
                             pickingCoverForTrip = trip.id
                             coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }, contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(40.dp))
-                            Text("Add cover photo", style = MaterialTheme.typography.titleMedium)
+                            Text(if (canEdit) "Add cover photo" else "No cover photo", style = MaterialTheme.typography.titleMedium)
                         }
                     }
                 }
@@ -77,6 +79,13 @@ internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, on
                     TextButton(onClick = { model.setTripTab(3) }) { Text("View photos") }
                 } }
                 item { Text(trip.title, style = MaterialTheme.typography.headlineMedium) }
+                item { Text(if (canEdit) "Owned adventure" else "Attending adventure") }
+                item { Column {
+                    Text("Who's Attending?", style = MaterialTheme.typography.titleMedium)
+                    trip.attendeeUserIds.distinct().forEach { id ->
+                        Text(attendeeLabel(id, state.attendeeChoices) + if (id == trip.ownerUserId) " (owner)" else "")
+                    }
+                } }
                 item { Text("${trip.state} · ${tripDateLabel(trip.arrivalDate, trip.departureDate)}") }
                 item { Text(listOfNotNull(trip.nights?.let { "$it nights" }, trip.calendarDays?.let { "$it calendar days" },
                     trip.daysUntilArrival?.takeIf { it >= 0 }?.let { "$it days to go" }, trip.tripDay?.let { "Day $it" }).joinToString(" · ")) }
@@ -85,7 +94,7 @@ internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, on
                 trip.description?.let { item { Text(it) } }
                 item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Campground Stays", style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = { addingStay = true }, enabled = state.staysLoaded && !state.busy) { Text("+ Add stay") }
+                    if (canEdit) TextButton(onClick = { addingStay = true }, enabled = state.staysLoaded && !state.busy) { Text("+ Add stay") }
                 } }
                 if (!state.staysLoaded) item {
                     if (state.stayError == null) Text("Loading campground stays…")
@@ -115,7 +124,7 @@ internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, on
                             DetailLine("Site length", stay.siteLengthFeet?.let { "$it feet" })
                             DetailLine("Access", stay.accessNotes); DetailLine("Notes", stay.reservationNotes)
                             WebsiteLink(stay.bookingWebsite)
-                            Row { TextButton(onClick = { editingStay = stay }) { Text("Edit stay") }
+                            if (canEdit) Row { TextButton(onClick = { editingStay = stay }) { Text("Edit stay") }
                                 TextButton(onClick = { deletingStay = stay }) { Text("Remove") } }
                         } }
                     }
@@ -135,10 +144,10 @@ internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, on
                 }
                 trip.notes?.let { item { Text("Trip notes", style = MaterialTheme.typography.titleLarge); Text(it) } }
                 item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onEdit) { Text("Edit trip") }
+                    if (canEdit) Button(onClick = onEdit) { Text("Edit trip") }
                     OutlinedButton(onClick = { model.setTripTab(3) }) { Text("Photos") }
                 } }
-                item { TextButton(onClick = { confirmingTripDelete = true }) { Text("Delete trip", color = MaterialTheme.colorScheme.error) } }
+                if (canEdit) item { TextButton(onClick = { confirmingTripDelete = true }) { Text("Delete trip", color = MaterialTheme.colorScheme.error) } }
             }
             1 -> PlansSection(state, model)
             2 -> ChecklistSection(state, model, onTemplate)
@@ -146,14 +155,14 @@ internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, on
             4 -> MemoriesSection(state, model)
         }
     }
-    if (addingStay || editingStay != null) StayEditor(trip, editingStay, model) {
+    if (canEdit && (addingStay || editingStay != null)) StayEditor(trip, editingStay, model) {
         addingStay = false; editingStay = null
     }
-    deletingStay?.let { stay -> ConfirmDialog("Remove campground stay?", stay.campgroundName,
+    deletingStay?.takeIf { canEdit }?.let { stay -> ConfirmDialog("Remove campground stay?", stay.campgroundName,
         onDismiss = { deletingStay = null }, confirmLabel = "Remove") {
         model.mutate(message = "Stay removed", onSuccess = { deletingStay = null }) { deleteStay(trip.id, stay.id) }
     } }
-    if (confirmingTripDelete) ConfirmDialog("Delete trip?", "This also removes its photos, checklist, itinerary, journal, and memories.",
+    if (canEdit && confirmingTripDelete) ConfirmDialog("Delete trip?", "This also removes its photos, checklist, itinerary, journal, and memories.",
         onDismiss = { confirmingTripDelete = false }) {
         model.mutate(message = "Trip deleted", deferToSection = true,
             onSuccess = { confirmingTripDelete = false; model.closeTrip() }) { deleteTrip(trip.id) }
@@ -208,11 +217,12 @@ internal fun CampgroundDetail(state: AdventuresUiState, model: AdventuresViewMod
 @Composable
 private fun PlansSection(state: AdventuresUiState, model: AdventuresViewModel) {
     val trip = state.trip ?: return
+    val canEdit = state.canEditTrip()
     var editing by remember { mutableStateOf<Activity?>(null) }
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Activity?>(null) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Button(onClick = { adding = true; editing = null }) { Text("Add activity") } }
+        if (canEdit) item { Button(onClick = { adding = true; editing = null }) { Text("Add activity") } }
         if (state.activities.isEmpty()) item { Text("Plan activities or save ideas for later.") }
         val groups = state.activities.groupBy { it.activityDate ?: "Ideas for later" }
         groups.forEach { (date, activities) ->
@@ -222,7 +232,7 @@ private fun PlansSection(state: AdventuresUiState, model: AdventuresViewModel) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = activity.completed, onCheckedChange = { checked ->
                             model.mutate { editActivity(trip.id, activity.id, patch("completed" to checked)) }
-                        }, enabled = !state.busy)
+                        }, enabled = canEdit && !state.busy)
                         Column(Modifier.weight(1f)) {
                             Text(activity.title, style = MaterialTheme.typography.titleMedium)
                             Text(listOfNotNull(activity.activityTime, activity.location).joinToString(" · "))
@@ -230,15 +240,15 @@ private fun PlansSection(state: AdventuresUiState, model: AdventuresViewModel) {
                             activity.notes?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         }
                     }
-                    Row { TextButton(onClick = { editing = activity; adding = true }) { Text("Edit") }
+                    if (canEdit) Row { TextButton(onClick = { editing = activity; adding = true }) { Text("Edit") }
                         TextButton(onClick = { deleting = activity }) { Text("Delete") } }
                 } }
             }
         }
         if (state.activities.size < state.activitiesTotal) item { TextButton(onClick = model::moreActivities) { Text("Load more") } }
     }
-    if (adding) ActivityEditor(trip, editing, state, model) { adding = false }
-    deleting?.let { target -> ConfirmDialog("Delete activity?", target.title, onDismiss = { deleting = null }) {
+    if (canEdit && adding) ActivityEditor(trip, editing, state, model) { adding = false }
+    deleting?.takeIf { canEdit }?.let { target -> ConfirmDialog("Delete activity?", target.title, onDismiss = { deleting = null }) {
         model.mutate(onSuccess = { deleting = null }) { deleteActivity(trip.id, target.id) }
     } }
 }
@@ -272,6 +282,7 @@ private fun ActivityEditor(trip: Trip, existing: Activity?, state: AdventuresUiS
 @Composable
 private fun ChecklistSection(state: AdventuresUiState, model: AdventuresViewModel, onTemplate: () -> Unit) {
     val trip = state.trip ?: return
+    val canEdit = state.canEditTrip()
     val checklist = state.checklist
     var editing by remember { mutableStateOf<ChecklistItem?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -283,12 +294,12 @@ private fun ChecklistSection(state: AdventuresUiState, model: AdventuresViewMode
         else {
             item { Text("${checklist.completedCount} of ${checklist.totalCount} done · ${checklist.percent}%") }
             item { LinearProgressIndicator(progress = checklist.percent / 100f, modifier = Modifier.fillMaxWidth()) }
-            if (!checklist.instantiated) item {
+            if (!checklist.instantiated && canEdit) item {
                 Column { Text("Start with a copy of your reusable master checklist.")
                     Button(onClick = { model.mutate { instantiate(trip.id) } }, enabled = !state.busy) { Text("Copy master checklist") }
                 }
             } else {
-                item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (canEdit) item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { adding = true; editing = null }) { Text("Add item") }
                     TextButton(onClick = { resetting = true }) { Text("Reset checks") }
                 } }
@@ -298,22 +309,22 @@ private fun ChecklistSection(state: AdventuresUiState, model: AdventuresViewMode
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = item.completed, onCheckedChange = { checked ->
                                 model.mutate { editChecklistItem(trip.id, item.id, patch("completed" to checked)) }
-                            }, enabled = !state.busy)
+                            }, enabled = canEdit && !state.busy)
                             Column(Modifier.weight(1f)) { Text(item.text); item.notes?.let { Text(it, style = MaterialTheme.typography.bodySmall) } }
-                            TextButton(onClick = { editing = item; adding = true }) { Text("Edit") }
-                            TextButton(onClick = { deleting = item }) { Text("×") }
+                            if (canEdit) TextButton(onClick = { editing = item; adding = true }) { Text("Edit") }
+                            if (canEdit) TextButton(onClick = { deleting = item }) { Text("×") }
                         }
                     }
                 }
             }
-            item { TextButton(onClick = onTemplate) { Text("Edit master checklist") } }
+            if (canEdit) item { TextButton(onClick = onTemplate) { Text("Edit master checklist") } }
         }
     }
-    if (adding) ChecklistItemEditor(editing, state, model, trip.id) { adding = false }
-    deleting?.let { target -> ConfirmDialog("Delete checklist item?", target.text, onDismiss = { deleting = null }) {
+    if (canEdit && adding) ChecklistItemEditor(editing, state, model, trip.id) { adding = false }
+    deleting?.takeIf { canEdit }?.let { target -> ConfirmDialog("Delete checklist item?", target.text, onDismiss = { deleting = null }) {
         model.mutate(onSuccess = { deleting = null }) { deleteChecklistItem(trip.id, target.id) }
     } }
-    if (resetting) ConfirmDialog("Reset checklist?", "This unchecks every item on this trip.", onDismiss = { resetting = false }, confirmLabel = "Reset") {
+    if (canEdit && resetting) ConfirmDialog("Reset checklist?", "This unchecks every item on this trip.", onDismiss = { resetting = false }, confirmLabel = "Reset") {
         model.mutate(onSuccess = { resetting = false }) { resetChecklist(trip.id) }
     }
 }
