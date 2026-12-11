@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.ImageLoader
 import coil.compose.AsyncImage
@@ -47,11 +49,17 @@ import java.util.Locale
 private const val DISTANCE = "cumulative_distance"
 private const val WEEKLY = "weekly_workouts"
 private const val WEIGHT = "percentage_weight_loss"
+private const val STEPS = "cumulative_steps"
+private val supportedTypes = setOf(DISTANCE, WEEKLY, WEIGHT, STEPS)
 private sealed interface PendingWeightSharing {
     data class Consent(val next: WeightConsent, val description: String) : PendingWeightSharing
     data class Photo(val weighinId: String, val photoId: String, val share: Boolean) : PendingWeightSharing
 }
 private fun number(value: Double?) = String.format(Locale.US, "%.2f", value ?: 0.0)
+internal fun wholeSteps(value: String, allowZero: Boolean = true): Int? =
+    value.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }?.toIntOrNull()?.takeIf { allowZero || it > 0 }
+internal fun stepsLabel(value: Long?): String = String.format(Locale.US, "%,d", value ?: 0L)
+internal fun challengePresentation(type: String): String = if (type in supportedTypes) type else "unsupported"
 private fun validDate(value: String, min: String, max: String): Boolean =
     runCatching { val date = LocalDate.parse(value); date >= LocalDate.parse(min) && date <= LocalDate.parse(max) }.getOrDefault(false)
 internal fun parsedDecimal(value: String, max: Double): Double? = runCatching {
@@ -101,12 +109,14 @@ internal fun visibleChallengeUsers(users: List<EnrolledUser>, originalIds: Set<S
     var weekly by remember(selected?.id, resetRevision) { mutableStateOf(selected?.weeklyGoal?.toString() ?: "3") }
     var checkinDay by remember(selected?.id, resetRevision) { mutableIntStateOf(selected?.checkinDay ?: 0) }
     var weightGoal by remember(selected?.id, resetRevision) { mutableStateOf(selected?.weightGoal?.toString() ?: "") }
+    var competitionMode by remember(selected?.id, resetRevision) { mutableStateOf(selected?.competitionMode ?: "most_steps") }
+    var stepGoal by remember(selected?.id, resetRevision) { mutableStateOf(selected?.targetSteps?.toString() ?: "") }
     var participants by remember(selected?.id, resetRevision) { mutableStateOf(selected?.participants?.map { it.userId }?.toSet().orEmpty()) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (editing) "Manage challenge" else "New challenge", style = MaterialTheme.typography.titleLarge)
         if (selected != null) TextButton(onClick = { editing = !editing }) { Text(if (editing) "Create new instead" else "Edit selected instead") }
         if (!editing) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(DISTANCE to "Distance", WEEKLY to "Weekly", WEIGHT to "Weight").forEach { (key, label) ->
+            listOf(DISTANCE to "Distance", WEEKLY to "Weekly", WEIGHT to "Weight", STEPS to "Steps").forEach { (key, label) ->
                 FilterChip(selected = type == key, onClick = { type = key }, label = { Text(label) })
             }
         }
@@ -116,7 +126,18 @@ internal fun visibleChallengeUsers(users: List<EnrolledUser>, originalIds: Set<S
         when (type) {
             DISTANCE -> { OutlinedTextField(activity, { activity = it }, label = { Text("Activity") }); OutlinedTextField(target, { target = it }, label = { Text("Target miles per participant") }) }
             WEEKLY -> { OutlinedTextField(weekly, { weekly = it }, label = { Text("Workouts per week") }); OutlinedTextField(activityDescription, { activityDescription = it }, label = { Text("Activity description (optional)") }) }
-            else -> { Text("Weekly check-in day"); Row(Modifier.horizontalScroll(rememberScrollState())) { listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEachIndexed { i, label -> TextButton(onClick = { checkinDay = i }) { Text(if (i == checkinDay) "[$label]" else label) } } }; OutlinedTextField(weightGoal, { weightGoal = it }, label = { Text("Percentage goal (optional)") }) }
+            STEPS -> {
+                Text("Competition mode")
+                Row { listOf("most_steps" to "Most steps", "first_to_goal" to "First to goal").forEach { (mode, label) ->
+                    FilterChip(selected = competitionMode == mode, onClick = { competitionMode = mode }, label = { Text(label) })
+                    Spacer(Modifier.width(8.dp))
+                } }
+                OutlinedTextField(stepGoal, { stepGoal = it.filter(Char::isDigit) },
+                    label = { Text(if (competitionMode == "first_to_goal") "Step goal (required)" else "Step goal (optional)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+            }
+            WEIGHT -> { Text("Weekly check-in day"); Row(Modifier.horizontalScroll(rememberScrollState())) { listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEachIndexed { i, label -> TextButton(onClick = { checkinDay = i }) { Text(if (i == checkinDay) "[$label]" else label) } } }; OutlinedTextField(weightGoal, { weightGoal = it }, label = { Text("Percentage goal (optional)") }) }
+            else -> Text("This challenge type is not supported by this version of the app.")
         }
         OutlinedTextField(description, { description = it }, label = { Text("Description (optional)") })
         Text("Participants (select at least one active user; existing inactive participants can be removed)")
@@ -136,13 +157,16 @@ internal fun visibleChallengeUsers(users: List<EnrolledUser>, originalIds: Set<S
             validDate(deadline, start, "9999-12-31") && participants.isNotEmpty() &&
             when (type) { DISTANCE -> activity.isNotBlank() && activity.length <= 100 && parsedDecimal(target, 100000.0) != null
                 WEEKLY -> (weekly.toIntOrNull() ?: 0) in 1..1000
-                else -> weightGoal.isBlank() || parsedDecimal(weightGoal, 100.0) != null }
+                STEPS -> competitionMode in setOf("most_steps", "first_to_goal") && (stepGoal.isBlank() && competitionMode == "most_steps" || wholeSteps(stepGoal, false) != null)
+                WEIGHT -> weightGoal.isBlank() || parsedDecimal(weightGoal, 100.0) != null
+                else -> false }
         Button(onClick = {
             val fields = mutableListOf<Pair<String, Any?>>("name" to name.trim(), "description" to description.ifBlank { null }, "start_date" to start, "deadline" to deadline)
             when (type) {
                 DISTANCE -> { fields += "activity" to activity.trim(); fields += "target_distance_miles" to parsedDecimal(target, 100000.0) }
                 WEEKLY -> { fields += "activity_description" to activityDescription.ifBlank { null }; fields += "required_workouts_per_week" to weekly.toInt() }
-                else -> { fields += "weekly_checkin_day" to checkinDay; fields += "target_weight_loss_percent" to weightGoal.takeIf { it.isNotBlank() }?.toDouble() }
+                STEPS -> { fields += "competition_mode" to competitionMode; fields += "target_steps" to stepGoal.takeIf { it.isNotBlank() }?.toInt() }
+                WEIGHT -> { fields += "weekly_checkin_day" to checkinDay; fields += "target_weight_loss_percent" to weightGoal.takeIf { it.isNotBlank() }?.toDouble() }
             }
             if (!editing) { fields += "challenge_type" to type; fields += "participant_ids" to participants.toList() }
             val body = challengeBody(*fields.toTypedArray())
@@ -208,8 +232,11 @@ fun ChallengeScreen(user: AuthenticatedUser, vm: ChallengeViewModel = viewModel(
             }
         }
         state.detail?.let { detail ->
-            if (detail.type == WEIGHT) WeightPanel(detail, state.history, user.id, state.busy, state.pendingPhotos != null, state.savedRecordRevision, vm)
-            else ActivityPanel(detail, state.entries, user.id, state.busy, state.pendingPhotos != null, state.savedRecordRevision, vm)
+            when (challengePresentation(detail.type)) {
+                WEIGHT -> WeightPanel(detail, state.history, user.id, state.busy, state.pendingPhotos != null, state.savedRecordRevision, vm)
+                DISTANCE, WEEKLY, STEPS -> ActivityPanel(detail, state.entries, user.id, state.busy, state.pendingPhotos != null, state.savedRecordRevision, vm)
+                else -> Text("This challenge type is not supported by this version of the app.")
+            }
         }
     }
 }
@@ -217,19 +244,24 @@ fun ChallengeScreen(user: AuthenticatedUser, vm: ChallengeViewModel = viewModel(
 private fun typeLabel(item: Challenge): String = when (item.type) {
     DISTANCE -> "${item.activity ?: "Distance"} · ${number(item.targetMiles)} mi each"
     WEEKLY -> "${item.weeklyGoal ?: 0} workouts/week"
-    else -> "Private check-ins · opt-in ranking"
+    STEPS -> if (item.competitionMode == "first_to_goal") "First to ${stepsLabel(item.targetSteps?.toLong())} steps" else "Most steps at deadline"
+    WEIGHT -> "Private check-ins · opt-in ranking"
+    else -> "Unsupported challenge type"
 }
 
 private fun challengeIcon(item: Challenge) = when (item.type) {
     DISTANCE -> Icons.Default.DirectionsRun
     WEEKLY -> Icons.Default.FitnessCenter
-    else -> Icons.Default.Favorite
+    STEPS -> Icons.Default.DirectionsWalk
+    WEIGHT -> Icons.Default.Favorite
+    else -> Icons.Default.HelpOutline
 }
 
 @Composable private fun ChallengeHero(challenge: Challenge, userId: String) {
     val accent = when (challenge.type) {
         DISTANCE -> MaterialTheme.colorScheme.primary
         WEEKLY -> MaterialTheme.colorScheme.tertiary
+        STEPS -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.secondary
     }
     val mine = challenge.participants.firstOrNull { it.userId == userId }
@@ -281,6 +313,9 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
                 }
             } else if (challenge.type == WEIGHT) {
                 Text("Private check-ins · opt-in ranking", color = accent)
+            } else if (challenge.type == STEPS) {
+                Text(typeLabel(challenge), color = accent)
+                mine?.let { Text("${stepsLabel(it.totalSteps)} steps", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -315,6 +350,19 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
 
 @Composable private fun ParticipantProgress(challenge: Challenge, userId: String) {
     if (challenge.type == WEIGHT) return
+    if (challenge.type == STEPS) {
+        val result = challenge.competitionResult
+        result?.let {
+            val leaders = if (it.status == "decided") challenge.participants.filter { person -> person.userId in it.winnerIds }
+                else challenge.participants.filter { person -> person.totalSteps == it.leadingSteps }
+            val names = leaders.joinToString(", ") { person -> person.label }
+            Text(when (it.status) {
+                "decided" -> "Winner${if (it.winnerIds.size == 1) "" else "s (tie)"}: $names${it.winningDate?.let { day -> " · Goal reached $day" } ?: ""}"
+                "no_winner" -> "Completed · No participant reached the goal by the deadline."
+                else -> "Current leader${if (leaders.size == 1) "" else "s"}: $names · ${stepsLabel(it.leadingSteps)} steps"
+            }, style = MaterialTheme.typography.titleMedium)
+        }
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text("Participants", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         if (challenge.type == DISTANCE) Text("${number(combinedMiles(challenge.participants))} mi together",
@@ -331,8 +379,11 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
                     Text(person.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     if (mine) Text("You", style = MaterialTheme.typography.labelMedium, color = accent)
                 }
-                if (challenge.type == DISTANCE) Text("${number(person.totalMiles)} mi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                else Text("${person.totalWorkouts ?: 0}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                when (challenge.type) {
+                    DISTANCE -> Text("${number(person.totalMiles)} mi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    STEPS -> Text("#${person.rank ?: "–"} · ${stepsLabel(person.totalSteps)} steps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    WEEKLY -> Text("${person.totalWorkouts ?: 0}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
             }
             if (challenge.type == DISTANCE) {
                 RoundedProgress(progressFraction(person.percentComplete), accent)
@@ -340,7 +391,16 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
                     style = MaterialTheme.typography.bodySmall)
                 Text(person.dailyMilesNeeded?.let { "${number(it)} mi/day needed" } ?: "Deadline passed",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
+            } else if (challenge.type == STEPS) {
+                Text("${stepsLabel(person.dailyAverageSteps)} steps/day · ${stepsLabel(person.stepsBehindLeader)} behind leader")
+                Text("${person.recordedDays ?: 0} recorded days (${person.zeroStepDays ?: 0} with zero steps) · ${person.unreportedElapsedDays ?: 0} unreported elapsed days",
+                    style = MaterialTheme.typography.bodySmall)
+                if (challenge.targetSteps != null) {
+                    RoundedProgress(progressFraction(person.goalPercentComplete), accent)
+                    Text("${person.goalPercentComplete ?: 0.0}% of ${stepsLabel(challenge.targetSteps.toLong())} steps · ${stepsLabel(person.stepsToGoal)} remaining" +
+                        (person.goalReachedOn?.let { " · Reached $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
+                }
+            } else if (challenge.type == WEEKLY) {
                 Text("${person.totalWorkouts ?: 0} total workouts")
                 person.currentWeek?.let {
                     Text("This week: ${it.count}/${it.required} (${it.eligibleStart}–${it.eligibleEnd})")
@@ -364,7 +424,7 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
     if (detail.participants.any { it.userId == userId } && !(detail.type == WEEKLY && detail.status == "upcoming")) {
         Button(onClick = { editing = null; sheetOpen = true }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
             enabled = !busy && !pendingPhotos) {
-            Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Log activity")
+            Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text(if (detail.type == STEPS) "Log daily steps" else "Log activity")
         }
     }
     if (sheetOpen) {
@@ -375,25 +435,25 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
             }
         }
     }
-    Text("Activity history", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text(if (detail.type == STEPS) "Daily steps history" else "Activity history", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     if (entries.isEmpty()) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Default.DirectionsRun, null, tint = MaterialTheme.colorScheme.primary)
-                Text("No activities logged yet.", style = MaterialTheme.typography.bodyLarge)
+                Text(if (detail.type == STEPS) "No daily steps recorded yet." else "No activities logged yet.", style = MaterialTheme.typography.bodyLarge)
             }
         }
     }
     groupEntriesByDate(entries).forEach { (date, group) ->
         Text(date, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         group.forEach { entry ->
-            ActivityFeedItem(entry, userId, busy, onEdit = { editing = entry; sheetOpen = true }, vm = vm)
+            ActivityFeedItem(entry, detail.type, userId, busy, onEdit = { editing = entry; sheetOpen = true }, vm = vm)
         }
     }
     if (entries.isNotEmpty() && entries.size % 50 == 0) TextButton(onClick = { vm.more() }, enabled = !busy) { Text("Load more") }
 }
 
-@Composable private fun ActivityFeedItem(entry: ChallengeEntry, userId: String, busy: Boolean, onEdit: () -> Unit, vm: ChallengeViewModel) {
+@Composable private fun ActivityFeedItem(entry: ChallengeEntry, type: String, userId: String, busy: Boolean, onEdit: () -> Unit, vm: ChallengeViewModel) {
     var menuOpen by remember(entry.id) { mutableStateOf(false) }
     var confirmDelete by remember(entry.id) { mutableStateOf(false) }
     var confirmPhoto by remember(entry.id) { mutableStateOf<ChallengePhoto?>(null) }
@@ -409,31 +469,32 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
                 }
                 if (entry.userId == userId) {
                     Box {
-                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Activity actions") }
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, if (type == STEPS) "Daily steps actions" else "Activity actions") }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("Edit activity") }, onClick = { menuOpen = false; onEdit() })
+                            DropdownMenuItem(text = { Text(if (type == STEPS) "Edit daily steps" else "Edit activity") }, onClick = { menuOpen = false; onEdit() })
                             entry.photos.forEachIndexed { index, photo ->
                                 DropdownMenuItem(text = { Text("Remove photo ${index + 1}") }, onClick = { menuOpen = false; confirmPhoto = photo }, enabled = !busy)
                             }
-                            DropdownMenuItem(text = { Text("Delete activity and photos") }, onClick = { menuOpen = false; confirmDelete = true }, enabled = !busy)
+                            DropdownMenuItem(text = { Text(if (type == STEPS) "Delete daily steps and photos" else "Delete activity and photos") }, onClick = { menuOpen = false; confirmDelete = true }, enabled = !busy)
                         }
                     }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(entry.miles?.let { "${number(it)} mi" } ?: "Workout", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(if (type == STEPS) "${stepsLabel(entry.stepCount?.toLong())} steps" else entry.miles?.let { "${number(it)} mi" } ?: "Workout", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                if (type != STEPS) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     entry.durationSeconds?.let { Text("Duration ${durationLabel(it)}", style = MaterialTheme.typography.bodyMedium) }
                     paceLabel(entry.miles, entry.durationSeconds)?.let { Text("Pace $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
                 }
             }
-            entry.workoutDetails?.let { Text(it) }; entry.notes?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (type != STEPS) entry.workoutDetails?.let { Text(it) }
+            entry.notes?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (entry.photos.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 entry.photos.forEach { ChallengePhotoView(it) }
             }
         }
     }
-    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete activity?") },
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text(if (type == STEPS) "Delete daily steps?" else "Delete activity?") },
         text = { Text("This also deletes its photos.") },
         confirmButton = { TextButton(onClick = { vm.mutate { repo, id -> repo.deleteEntry(id, entry.id) }; confirmDelete = false }, enabled = !busy) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
@@ -445,8 +506,9 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
 
 @Composable private fun EntryForm(detail: Challenge, editing: ChallengeEntry?, busy: Boolean, pendingPhotos: Boolean, saveRevision: Long, vm: ChallengeViewModel, onDone: () -> Unit) {
     val context = LocalContext.current
-    var date by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.date ?: detail.today) }
+    var date by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.date ?: minOf(detail.today, detail.deadline)) }
     var miles by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.miles?.toString() ?: "") }
+    var stepCount by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.stepCount?.toString() ?: "") }
     var details by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.workoutDetails ?: "") }
     var notes by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.notes ?: "") }
     var hours by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.durationSeconds?.let { (it / 3600).toString() } ?: "") }
@@ -455,15 +517,19 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
     var photos by remember(detail.id, editing?.id, saveRevision) { mutableStateOf<List<Uri>>(emptyList()) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { photos = it }
     val duration = durationSeconds(hours, minutes, seconds)
-    val valid = validDate(date, detail.startDate, if (detail.type == WEEKLY) minOf(detail.today, detail.deadline) else detail.deadline) &&
+    val valid = validDate(date, detail.startDate, if (detail.type == WEEKLY || detail.type == STEPS) minOf(detail.today, detail.deadline) else detail.deadline) &&
         (detail.type != DISTANCE || parsedDecimal(miles, 100000.0) != null) &&
-        (listOf(hours, minutes, seconds).all { it.isBlank() } || duration != null) && notes.length <= 4000 && details.length <= 4000
+        (detail.type != STEPS || wholeSteps(stepCount) != null) &&
+        (detail.type == STEPS || listOf(hours, minutes, seconds).all { it.isBlank() } || duration != null) && notes.length <= 4000 && details.length <= 4000
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (editing == null) "Log activity" else "Edit activity", style = MaterialTheme.typography.titleLarge)
+        Text(if (detail.type == STEPS) { if (editing == null) "Log daily steps" else "Edit daily steps" } else { if (editing == null) "Log activity" else "Edit activity" }, style = MaterialTheme.typography.titleLarge)
         ChallengeDatePicker(date, { date = it }, "Activity date")
         if (detail.type == DISTANCE) OutlinedTextField(miles, { miles = it }, label = { Text("Distance (miles)") }, singleLine = true)
+        if (detail.type == STEPS) OutlinedTextField(stepCount, { stepCount = it.filter(Char::isDigit) }, label = { Text("Steps for this day") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+        if (detail.type == STEPS) Text("One total per day. To correct a recorded day, edit its entry below.", style = MaterialTheme.typography.bodySmall)
         if (detail.type == WEEKLY) OutlinedTextField(details, { details = it }, label = { Text("Workout details (optional)") })
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (detail.type != STEPS) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             OutlinedTextField(hours, { hours = it }, modifier = Modifier.weight(1f), label = { Text("Hours") }, singleLine = true)
             OutlinedTextField(minutes, { minutes = it }, modifier = Modifier.weight(1f), label = { Text("Min") }, singleLine = true)
             OutlinedTextField(seconds, { seconds = it }, modifier = Modifier.weight(1f), label = { Text("Sec") }, singleLine = true)
@@ -471,12 +537,14 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
         OutlinedTextField(notes, { notes = it }, label = { Text("Notes (optional)") })
         TextButton(onClick = { picker.launch("image/*") }) { Text("Choose photos (${photos.size})") }
         Row { Button(onClick = {
-            val fields = mutableListOf<Pair<String, Any?>>("activity_date" to date, "duration_seconds" to duration, "notes" to notes.ifBlank { null })
+            val fields = mutableListOf<Pair<String, Any?>>("activity_date" to date, "notes" to notes.ifBlank { null })
+            if (detail.type != STEPS) fields += "duration_seconds" to duration
             if (detail.type == WEEKLY) fields += "workout_details" to details.ifBlank { null }
+            else if (detail.type == STEPS) fields += "step_count" to wholeSteps(stepCount)
             else fields += "distance_miles" to parsedDecimal(miles, 100000.0)
             val body = challengeBody(*fields.toTypedArray())
             vm.saveEntry(body, editing?.id, photos, context.contentResolver)
-        }, enabled = valid && !busy && !pendingPhotos) { Text("Save activity") }
+        }, enabled = valid && !busy && !pendingPhotos) { Text(if (detail.type == STEPS) "Save steps" else "Save activity") }
             TextButton(onClick = onDone, enabled = !busy) { Text("Cancel") }
         }
     }

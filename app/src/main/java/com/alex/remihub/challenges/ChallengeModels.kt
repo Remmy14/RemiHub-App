@@ -15,7 +15,17 @@ data class Challenge(
     @SerializedName("target_weight_loss_percent") val weightGoal: Double?,
     val status: String, val today: String,
     val participants: List<ChallengeParticipant> = emptyList(),
-    val rankings: List<WeightRanking> = emptyList()
+    val rankings: List<WeightRanking> = emptyList(),
+    @SerializedName("competition_mode") val competitionMode: String? = null,
+    @SerializedName("target_steps") val targetSteps: Int? = null,
+    @SerializedName("competition_result") val competitionResult: StepsResult? = null
+)
+
+data class StepsResult(
+    val status: String,
+    @SerializedName("winner_ids") val winnerIds: List<String>,
+    @SerializedName("winning_date") val winningDate: String?,
+    @SerializedName("leading_steps") val leadingSteps: Long
 )
 
 data class ChallengeParticipant(
@@ -32,7 +42,17 @@ data class ChallengeParticipant(
     @SerializedName("success_percentage") val successPercentage: Double? = null,
     @SerializedName("current_success_streak") val currentStreak: Int? = null,
     @SerializedName("longest_success_streak") val longestStreak: Int? = null,
-    @SerializedName("total_workouts") val totalWorkouts: Int? = null
+    @SerializedName("total_workouts") val totalWorkouts: Int? = null,
+    @SerializedName("total_steps") val totalSteps: Long? = null,
+    val rank: Int? = null,
+    @SerializedName("daily_average_steps") val dailyAverageSteps: Long? = null,
+    @SerializedName("steps_behind_leader") val stepsBehindLeader: Long? = null,
+    @SerializedName("recorded_days") val recordedDays: Int? = null,
+    @SerializedName("zero_step_days") val zeroStepDays: Int? = null,
+    @SerializedName("unreported_elapsed_days") val unreportedElapsedDays: Int? = null,
+    @SerializedName("goal_percent_complete") val goalPercentComplete: Double? = null,
+    @SerializedName("steps_to_goal") val stepsToGoal: Long? = null,
+    @SerializedName("goal_reached_on") val goalReachedOn: String? = null
 ) { val label: String get() = displayName?.takeIf { it.isNotBlank() } ?: email }
 
 data class ChallengeWeek(
@@ -58,7 +78,8 @@ data class ChallengeEntry(
     @SerializedName("distance_miles") val miles: Double?,
     @SerializedName("workout_details") val workoutDetails: String?,
     @SerializedName("duration_seconds") val durationSeconds: Int?,
-    val notes: String?, val photos: List<ChallengePhoto> = emptyList()
+    val notes: String?, val photos: List<ChallengePhoto> = emptyList(),
+    @SerializedName("step_count") val stepCount: Int? = null
 )
 
 data class Weighin(

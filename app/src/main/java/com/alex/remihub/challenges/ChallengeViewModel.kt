@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 
 data class ChallengeUiState(
     val list: List<Challenge> = emptyList(), val selectedId: String? = null,
@@ -80,7 +81,7 @@ class ChallengeViewModel(
             val detail = repo.detail(id)
             if (state.value.selectedId == id) state.update { it.copy(detail = detail) }
             detailLoaded = true
-            val entries = if (detail.type == "percentage_weight_loss") emptyList() else repo.entries(id)
+            val entries = if (detail.type in setOf("cumulative_distance", "weekly_workouts", "cumulative_steps")) repo.entries(id) else emptyList()
             val member = detail.participants.any { it.userId == currentUserId }
             val history = if (detail.type == "percentage_weight_loss" && member) repo.history(id) else null
             if (state.value.selectedId == id) state.update { it.copy(detail = detail, entries = entries, history = history, loading = false) }
@@ -174,7 +175,10 @@ class ChallengeViewModel(
             } else state.update { it.copy(notice = "Record saved${if (photos.isNotEmpty()) " with photos" else ""}.") }
             reload(id)
         } catch (cancel: CancellationException) { throw cancel }
-        catch (error: Throwable) { state.update { it.copy(error = repo.message(error)) } }
+        catch (error: Throwable) {
+            val duplicateHint = !weight && state.value.detail?.type == "cumulative_steps" && error is HttpException && error.code() == 409
+            state.update { it.copy(error = if (duplicateHint) "Unable to save daily steps. A total may already exist for this date; check history and edit that entry. ${repo.message(error)}" else repo.message(error)) }
+        }
         finally { state.update { it.copy(busy = false) } }
     }
 
