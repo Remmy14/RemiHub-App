@@ -21,6 +21,7 @@ import com.alex.remihub.auth.AuthViewModel
 import com.alex.remihub.auth.LoginScreen
 import com.alex.remihub.auth.SessionCheckingScreen
 import com.alex.remihub.auth.SessionErrorScreen
+import com.alex.remihub.christmas.sharedProductUrl
 import com.alex.remihub.notifications.NotificationRepository
 import com.alex.remihub.notifications.NotificationRouting
 import com.alex.remihub.ui.theme.RemiHubTheme
@@ -32,11 +33,14 @@ class MainActivity : ComponentActivity() {
     private var availableUpdate by mutableStateOf<AppReleaseInfo?>(null)
     private var initialFitnessTab by mutableStateOf<String?>(null)
     private var financeHealthIntentVersion by mutableStateOf(0)
+    private var sharedChristmasLink by mutableStateOf<String?>(null)
+    private var shareVersion by mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         initialFitnessTab = fitnessInitialTab(intent)
         if (financeHealthInitialRoute(intent)) financeHealthIntentVersion += 1
+        acceptSharedLink(intent)
 
         setContent {
             RemiHubTheme {
@@ -82,6 +86,9 @@ class MainActivity : ComponentActivity() {
                             authenticatedUser = state.user,
                             initialFitnessTab = initialFitnessTab,
                             financeHealthIntentVersion = financeHealthIntentVersion,
+                            sharedChristmasLink = sharedChristmasLink,
+                            shareVersion = shareVersion,
+                            onShareConsumed = { sharedChristmasLink = null },
                             onSignOut = {
                                 availableUpdate = null
                                 authViewModel.signOut()
@@ -100,6 +107,13 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         initialFitnessTab = fitnessInitialTab(intent)
         if (financeHealthInitialRoute(intent)) financeHealthIntentVersion += 1
+        acceptSharedLink(intent)
+    }
+
+    private fun acceptSharedLink(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        sharedChristmasLink = sharedProductUrl(intent.getStringExtra(Intent.EXTRA_TEXT))
+        if (sharedChristmasLink != null) shareVersion++
     }
 
     private fun fitnessInitialTab(intent: Intent?): String? {

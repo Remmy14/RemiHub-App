@@ -53,6 +53,7 @@ import com.alex.remihub.finance.ManualAccountsViewModel
 import com.alex.remihub.fitness.FitnessActivityTab
 import com.alex.remihub.fitness.FitnessScreen
 import com.alex.remihub.challenges.ChallengeScreen
+import com.alex.remihub.christmas.ChristmasScreen
 import com.alex.remihub.notifications.NotificationRouting
 import com.alex.remihub.rhstorage.RhStorageStatusScreen
 import com.alex.remihub.spotify.SpotifyReviewScreen
@@ -152,6 +153,9 @@ internal fun homeLayoutSpecFor(availableWidth: Dp): HomeLayoutSpec {
     }
 }
 
+internal fun canUseChristmas(user: AuthenticatedUser): Boolean =
+    AgentAccessPolicy.isAdmin(user.role) || user.modules?.contains("christmas") == true
+
 fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
     val modules = mutableListOf(
         ModuleConfig(Screen.RaceDay.route, "RaceDay", R.drawable.race_day_icon, 0),
@@ -172,7 +176,8 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
         ModuleConfig(Screen.Vehicles.route, "Vehicles", R.drawable.vehicles_icon, 14),
         ModuleConfig(Screen.Mead.route, "Mead", R.drawable.mead_icon, 15),
         ModuleConfig(Screen.BlueJackets.route, "Blue Jackets", R.drawable.blue_jackets_icon, 17),
-        ModuleConfig(Screen.Adventures.route, "Adventures", R.drawable.adventures_icon, 18)
+        ModuleConfig(Screen.Adventures.route, "Adventures", R.drawable.adventures_icon, 18),
+        ModuleConfig(Screen.Christmas.route, "Christmas Planner", R.drawable.christmas_icon, 20)
     )
 
     if (includeAgent) {
@@ -188,6 +193,9 @@ fun RemiHubApp(
     authenticatedUser: AuthenticatedUser,
     initialFitnessTab: String? = null,
     financeHealthIntentVersion: Int = 0,
+    sharedChristmasLink: String? = null,
+    shareVersion: Int = 0,
+    onShareConsumed: () -> Unit = {},
     onSignOut: () -> Unit
 ) {
     val navController: NavHostController = rememberNavController()
@@ -197,7 +205,8 @@ fun RemiHubApp(
     val defaultModules = remember(isAdmin, authenticatedUser.modules) {
         defaultRemiHubModules(includeAgent = isAdmin).filter { module ->
             (module.route != Screen.Challenges.route || isAdmin || authenticatedUser.modules?.contains("fitness_challenges") == true) &&
-                (module.route != Screen.Adventures.route || isAdmin || authenticatedUser.modules?.contains("adventures") == true)
+                (module.route != Screen.Adventures.route || isAdmin || authenticatedUser.modules?.contains("adventures") == true) &&
+                (module.route != Screen.Christmas.route || canUseChristmas(authenticatedUser))
         }
     }
     var fitnessRefreshToken by remember { mutableStateOf(0) }
@@ -215,6 +224,12 @@ fun RemiHubApp(
     LaunchedEffect(financeHealthIntentVersion, isAdmin) {
         if (financeHealthIntentVersion > 0 && isAdmin) {
             navController.navigate(Screen.FinanceHealth.route) { launchSingleTop = true }
+        }
+    }
+    val christmasAllowed = canUseChristmas(authenticatedUser)
+    LaunchedEffect(shareVersion, christmasAllowed) {
+        if (shareVersion > 0 && sharedChristmasLink != null && christmasAllowed) {
+            navController.navigate(Screen.Christmas.route) { launchSingleTop = true }
         }
     }
 
@@ -385,6 +400,9 @@ fun RemiHubApp(
         composable(Screen.BlueJackets.route) { BlueJacketsScreen() }
         if (isAdmin || authenticatedUser.modules?.contains("adventures") == true)
             composable(Screen.Adventures.route) { AdventuresScreen(authenticatedUser.id, onBack = { navController.popBackStack() }) }
+        if (christmasAllowed) composable(Screen.Christmas.route) {
+            ChristmasScreen(authenticatedUser.id, sharedChristmasLink, shareVersion, onShareConsumed, onBack = { navController.popBackStack() })
+        }
         if (isAdmin) {
             composable(Screen.Agent.route) { AgentScreen() }
         }
