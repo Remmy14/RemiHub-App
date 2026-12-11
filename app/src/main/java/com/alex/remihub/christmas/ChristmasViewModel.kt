@@ -9,11 +9,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.alex.remihub.settings.EnrolledUser
 
 data class ChristmasState(
     val years: List<ChristmasYear> = emptyList(), val year: Int? = null,
     val dashboard: ChristmasDashboard? = null, val comparison: ChristmasComparison? = null,
     val gifts: List<ChristmasGift> = emptyList(), val shopping: List<ChristmasGift> = emptyList(),
+    val purchaserMembers: List<EnrolledUser> = emptyList(),
     val loading: Boolean = false, val busy: Boolean = false, val error: String? = null
 )
 
@@ -22,22 +24,44 @@ private data class ChristmasSnapshot(
     val gifts: List<ChristmasGift>, val shopping: List<ChristmasGift>
 )
 
+internal fun mayApplyPurchaserMembers(
+    requestedUserId: String, requestedGeneration: Int,
+    currentUserId: String?, currentGeneration: Int, isAdmin: Boolean
+): Boolean = isAdmin && requestedUserId == currentUserId && requestedGeneration == currentGeneration
+
 class ChristmasViewModel(private val repo: ChristmasRepository = ChristmasRepository()) : ViewModel() {
     private val mutable = MutableStateFlow(ChristmasState())
     val state = mutable.asStateFlow()
     private var revision = 0
     private var accountId: String? = null
+    private var adminAccess = false
+    private var accessGeneration = 0
 
-    fun start(userId: String) {
-        if (accountId == userId) return
+    fun start(userId: String, isAdmin: Boolean) {
+        if (accountId == userId && adminAccess == isAdmin) return
         accountId = userId
+        adminAccess = isAdmin
+        accessGeneration++
         revision++
         mutable.value = ChristmasState()
         loadYears()
+        if (isAdmin) loadPurchaserMembers(userId, accessGeneration)
+    }
+
+    private fun loadPurchaserMembers(userId: String, expectedGeneration: Int) = viewModelScope.launch {
+        try {
+            val members = repo.purchaserMembers()
+            if (mayApplyPurchaserMembers(userId, expectedGeneration, accountId, accessGeneration, adminAccess)) {
+                mutable.update { it.copy(purchaserMembers = members) }
+            }
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { /* Me and Unassigned remain available. */ }
     }
 
     fun clear() {
         accountId = null
+        adminAccess = false
+        accessGeneration++
         revision++
         mutable.value = ChristmasState()
     }

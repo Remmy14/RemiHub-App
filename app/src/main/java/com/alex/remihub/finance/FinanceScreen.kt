@@ -27,6 +27,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.alex.remihub.common.RetrofitClient
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import retrofit2.HttpException
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -45,24 +47,34 @@ fun FinanceScreen(
 ) {
     var summary by remember { mutableStateOf<FinanceSummary?>(null) }
     var history by remember { mutableStateOf<List<FinanceHistoryPoint>>(emptyList()) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var summaryError by remember { mutableStateOf<String?>(null) }
+    var historyError by remember { mutableStateOf<String?>(null) }
+    var historyLoaded by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
 
     val coroutineScope = rememberCoroutineScope()
 
     suspend fun refresh() {
         isRefreshing = true
-        errorMessage = null
-
+        summaryError = null
+        historyError = null
+        historyLoaded = false
         try {
-            val summaryResponse = RetrofitClient.financeService.getSummary()
-            val historyResponse = RetrofitClient.financeService.getHistory(limit = 36)
-
-            summary = summaryResponse
-            history = historyResponse.sortedBy { it.snapshotMonth }
-        } catch (e: Exception) {
-            Log.e("FinanceScreen", "Failed to load finance data", e)
-            errorMessage = "Failed to load finance data: ${e.localizedMessage}"
+            summary = RetrofitClient.financeService.getSummary()
+        } catch (e: CancellationException) { isRefreshing = false; throw e }
+        catch (e: Exception) {
+            summary = null
+            summaryError = if (e is HttpException && e.code() == 404) "No financial snapshot is available."
+                else "Unable to load the latest financial snapshot."
+            Log.e("FinanceScreen", "Failed to load finance summary", e)
+        }
+        try {
+            history = orderedHistory(RetrofitClient.financeService.getHistory(limit = 36))
+            historyLoaded = true
+        } catch (e: CancellationException) { isRefreshing = false; throw e }
+        catch (e: Exception) {
+            historyError = "Financial history is unavailable. Pull to retry."
+            Log.e("FinanceScreen", "Failed to load finance history", e)
         } finally {
             isRefreshing = false
         }
@@ -135,29 +147,24 @@ fun FinanceScreen(
             }
 
             when {
-                errorMessage != null -> {
-                    ErrorCard(errorMessage = errorMessage!!)
-                }
-
-                summary == null -> {
+                summary == null && isRefreshing && summaryError == null -> {
                     LoadingCard()
                 }
-
                 else -> {
-                    val currentSummary = summary!!
-                    FinanceSnapshotHeader(
-                        summary = currentSummary,
-                        history = history
-                    )
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
+                    summaryError?.let { ErrorCard(errorMessage = it) }
+                    summary?.let { currentSummary ->
+                        FinanceSnapshotHeader(summary = currentSummary, history = history)
+                        Spacer(modifier = Modifier.height(18.dp))
+                    }
                     if (history.isNotEmpty()) {
                         NetWorthHistoryCard(history = history)
                         Spacer(modifier = Modifier.height(18.dp))
                     }
-
-                    FinanceCategorySection(summary = currentSummary)
+                    FinanceHistoryDetails(history, historyLoaded, historyError, isRefreshing)
+                    summary?.let { currentSummary ->
+                        Spacer(modifier = Modifier.height(18.dp))
+                        FinanceCategorySection(summary = currentSummary)
+                    }
                 }
             }
 
@@ -169,6 +176,37 @@ fun FinanceScreen(
             state = pullRefreshState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
+    }
+}
+
+@Composable
+private fun FinanceHistoryDetails(
+    history: List<FinanceHistoryPoint>, loaded: Boolean, error: String?, refreshing: Boolean
+) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Financial history", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+            if (!loaded && refreshing) Text("Loading persisted snapshots…")
+            if (showEmptyHistory(loaded, history, error)) Text("No financial snapshots are available.")
+            if (history.isNotEmpty()) {
+                Text("Last successful snapshot: ${lastSuccessfulMonth(history)?.let(::formatMonth) ?: "None in loaded history"}",
+                    style = MaterialTheme.typography.bodySmall)
+                history.asReversed().forEach { point ->
+                    Divider()
+                    Text(formatMonth(point.snapshotMonth), style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold)
+                    Text("Assets: ${formatCurrency(point.totalAssets)}")
+                    Text("Liabilities: ${formatCurrency(point.totalLiabilities)}")
+                    Text("Net worth: ${formatCurrency(point.netWorth)}")
+                    Text("Status: ${snapshotStatus(point.status)}",
+                        color = if (point.status == "success") MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.error)
+                }
+                Text("Historical account details are not available. Account details elsewhere use the latest snapshot only.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
@@ -246,7 +284,7 @@ fun FinanceSnapshotHeader(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "Status: ${summary.status}",
+                    text = "Status: ${snapshotStatus(summary.status)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -402,7 +440,7 @@ fun NetWorthLineChart(
         }
 
         // Actual net worth line
-        values.indices.drop(1).forEach { index ->
+        values.indices.drop(1).filter { adjacentSnapshotMonths(history[it - 1].snapshotMonth, history[it].snapshotMonth) }.forEach { index ->
             drawLine(
                 color = lineColor,
                 start = Offset(xFor(index - 1), yFor(values[index - 1])),
@@ -412,7 +450,7 @@ fun NetWorthLineChart(
         }
 
         // Trend line
-        trendValues.indices.drop(1).forEach { index ->
+        trendValues.indices.drop(1).filter { adjacentSnapshotMonths(history[it - 1].snapshotMonth, history[it].snapshotMonth) }.forEach { index ->
             drawLine(
                 color = trendColor,
                 start = Offset(xFor(index - 1), yFor(trendValues[index - 1])),

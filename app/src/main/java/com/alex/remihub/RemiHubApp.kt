@@ -457,7 +457,7 @@ fun RemiHubApp(
         accessControlled(Screen.Adventures.route) { AdventuresScreen(currentUser.value.id, onBack = { navController.popBackStack() }) }
         accessControlled(Screen.DrinkTracker.route) { DrinkTrackerScreen(onBack = { navController.popBackStack() }) }
         accessControlled(Screen.Christmas.route) {
-            ChristmasScreen(authenticatedUser.id, sharedChristmasLink, shareVersion, onShareConsumed, onBack = { navController.popBackStack() })
+            ChristmasScreen(authenticatedUser.id, authenticatedUser.role == "admin", sharedChristmasLink, shareVersion, onShareConsumed, onBack = { navController.popBackStack() })
         }
         accessControlled(Screen.Agent.route) { AgentScreen() }
         accessControlled(Screen.ServiceHealth.route) { ServiceHealthScreen() }

@@ -4,6 +4,17 @@ import com.google.gson.annotations.SerializedName
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.util.Locale
+import com.alex.remihub.settings.EnrolledUser
+
+fun purchaserLabel(id: String?, currentUserId: String, members: List<EnrolledUser>): String = when {
+    id.isNullOrBlank() -> "Unassigned"
+    members.any { it.id == id } -> members.first { it.id == id }.let { it.displayName?.takeIf(String::isNotBlank) ?: it.email }
+    id == currentUserId -> "Me"
+    else -> "Saved purchaser (name unavailable)"
+}
+
+fun purchaserChoices(currentUserId: String, savedId: String?, members: List<EnrolledUser>): List<String> =
+    (listOf("", currentUserId) + members.map { it.id } + listOfNotNull(savedId?.takeIf(String::isNotBlank))).distinct()
 
 data class ChristmasEnvelope<T>(val success: Boolean, val data: T)
 data class ChristmasYear(val year: Int)

@@ -46,6 +46,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.gson.JsonObject
+import com.alex.remihub.settings.EnrolledUser
 
 private data class Editor(val kind: String, val recipient: ChristmasRecipient? = null,
                           val section: ChristmasSection? = null, val gift: ChristmasGift? = null,
@@ -53,10 +54,11 @@ private data class Editor(val kind: String, val recipient: ChristmasRecipient? =
                           val sharedLink: String? = null)
 
 @Composable
-fun ChristmasScreen(userId: String, sharedLink: String?, shareVersion: Int,
+fun ChristmasScreen(userId: String, isAdmin: Boolean, sharedLink: String?, shareVersion: Int,
                     onShareConsumed: () -> Unit, onBack: () -> Unit,
                     vm: ChristmasViewModel = viewModel()) {
     val state by vm.state.collectAsState()
+    val visiblePurchaserMembers = if (isAdmin) state.purchaserMembers else emptyList()
     var tab by rememberSaveable { mutableStateOf(0) }
     var editor by remember { mutableStateOf<Editor?>(null) }
     var deleteAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -67,7 +69,7 @@ fun ChristmasScreen(userId: String, sharedLink: String?, shareVersion: Int,
     var statusFilter by rememberSaveable { mutableStateOf("") }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(userId) { vm.start(userId) }
+    LaunchedEffect(userId, isAdmin) { vm.start(userId, isAdmin) }
     DisposableEffect(lifecycleOwner, userId) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && vm.state.value.year != null) vm.loadYears()
@@ -172,7 +174,7 @@ fun ChristmasScreen(userId: String, sharedLink: String?, shareVersion: Int,
                                 }
                             }
                             items(state.gifts.filter { it.recipientId == recipient.id }, key = { "gift-${it.id}" }) { gift ->
-                                GiftCard(gift, state.busy, onEdit = { editor = Editor("gift", gift = gift) },
+                                GiftCard(gift, state.busy, userId, visiblePurchaserMembers, onEdit = { editor = Editor("gift", gift = gift) },
                                     onDelete = { deleteAction = { vm.mutate({ repo, year -> repo.deleteGift(year, gift.id) }) } },
                                     onStatus = { status -> vm.mutate({ repo, year -> repo.updateGift(year, gift.id, christmasBody("status" to status)) }) },
                                     modifier = Modifier.padding(start = 40.dp, end = 16.dp))
@@ -199,7 +201,7 @@ fun ChristmasScreen(userId: String, sharedLink: String?, shareVersion: Int,
                         val filtered = filterShopping(state.shopping, search, recipientFilter, giverFilter, statusFilter)
                         item { Text("Showing ${filtered.size} of ${state.shopping.size} gifts", Modifier.padding(horizontal = 16.dp)) }
                         items(filtered, key = { "shopping-${it.id}" }) { gift ->
-                            GiftCard(gift, state.busy, onEdit = { editor = Editor("gift", gift = gift) },
+                            GiftCard(gift, state.busy, userId, visiblePurchaserMembers, onEdit = { editor = Editor("gift", gift = gift) },
                                 onDelete = { deleteAction = { vm.mutate({ repo, year -> repo.deleteGift(year, gift.id) }) } },
                                 onStatus = { status -> vm.mutate({ repo, year -> repo.updateGift(year, gift.id, christmasBody("status" to status)) }) },
                                 modifier = Modifier.padding(horizontal = 16.dp))
@@ -213,7 +215,7 @@ fun ChristmasScreen(userId: String, sharedLink: String?, shareVersion: Int,
     if (newYear) YearDialog(state.years, state.busy, onDismiss = { newYear = false }) { year, source ->
         vm.createYear(year, source) { newYear = false; tab = 0 }
     }
-    editor?.let { current -> EditorDialog(current, state, userId, onDismiss = { editor = null }, onSave = { action ->
+    editor?.let { current -> EditorDialog(current, state, userId, visiblePurchaserMembers, onDismiss = { editor = null }, onSave = { action ->
         vm.mutate(action) { editor = null }
     }) }
     if (deleteAction != null) AlertDialog(onDismissRequest = { deleteAction = null }, title = { Text("Delete this item?") },
@@ -255,7 +257,8 @@ fun ChristmasScreen(userId: String, sharedLink: String?, shareVersion: Int,
     }
 }
 
-@Composable private fun GiftCard(gift: ChristmasGift, busy: Boolean, onEdit: () -> Unit,
+@Composable private fun GiftCard(gift: ChristmasGift, busy: Boolean, userId: String,
+                                members: List<EnrolledUser>, onEdit: () -> Unit,
                                 onDelete: () -> Unit, onStatus: (String) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     Card(modifier.fillMaxWidth()) {
@@ -266,7 +269,7 @@ fun ChristmasScreen(userId: String, sharedLink: String?, shareVersion: Int,
             gift.retailer?.let { Text("Retailer: $it") }
             gift.hidingLocation?.let { Text("Hiding location: $it") }
             gift.notes?.let { Text("Notes: $it") }
-            gift.purchasedByUserId?.let { Text("Purchased by: $it") }
+            gift.purchasedByUserId?.let { Text("Purchased by: ${purchaserLabel(it, userId, members)}") }
             safeProductUrl(gift.productLink)?.let { url ->
                 TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }) { Text("Open product link") }
             }
@@ -301,6 +304,7 @@ fun ChristmasScreen(userId: String, sharedLink: String?, shareVersion: Int,
 }
 
 @Composable private fun EditorDialog(editor: Editor, state: ChristmasState, userId: String,
+                                     members: List<EnrolledUser>,
                                      onDismiss: () -> Unit,
                                      onSave: (suspend (ChristmasRepository, Int) -> Unit) -> Unit) {
     val recipients = state.dashboard?.recipients ?: emptyList()
@@ -353,13 +357,9 @@ fun ChristmasScreen(userId: String, sharedLink: String?, shareVersion: Int,
                         item { OutlinedTextField(retailer, { retailer = it }, label = { Text("Retailer") }, modifier = Modifier.fillMaxWidth()) }
                         item { OutlinedTextField(hiding, { hiding = it }, label = { Text("Hiding location") }, modifier = Modifier.fillMaxWidth()) }
                         item { OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 2) }
-                        item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TextButton(onClick = { purchaser = userId }) { Text("Purchased by me") }
-                                TextButton(onClick = { purchaser = "" }) { Text("Unassigned") }
-                            }
-                        }
-                        item { OutlinedTextField(purchaser, { purchaser = it }, label = { Text("Purchaser member ID (optional)") }, modifier = Modifier.fillMaxWidth()) }
+                        item { Choice("Purchased by", purchaserChoices(userId, editor.gift?.purchasedByUserId,
+                            members), purchaser,
+                            label = { purchaserLabel(it, userId, members) }) { purchaser = it } }
                     }
                 }
                 if (editor.kind != "gift") item { OutlinedTextField(sortOrder, { sortOrder = it }, label = { Text("Sort order") }, modifier = Modifier.fillMaxWidth()) }

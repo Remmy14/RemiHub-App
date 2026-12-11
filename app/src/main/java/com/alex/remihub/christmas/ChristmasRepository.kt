@@ -1,6 +1,7 @@
 package com.alex.remihub.christmas
 
 import com.alex.remihub.common.RetrofitClient
+import com.alex.remihub.settings.UserManagementService
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
@@ -22,7 +23,11 @@ fun christmasBody(vararg fields: Pair<String, Any?>): JsonObject = JsonObject().
 internal fun JsonObject.toChristmasRequestBody(): RequestBody =
     toString().toRequestBody("application/json; charset=utf-8".toMediaType())
 
-class ChristmasRepository(private val api: ChristmasService = RetrofitClient.christmasService) {
+class ChristmasRepository(
+    private val api: ChristmasService = RetrofitClient.christmasService,
+    private val usersApi: UserManagementService = RetrofitClient.userManagementService
+) {
+    suspend fun purchaserMembers() = usersApi.list().data
     suspend fun years() = api.years().data
     suspend fun createYear(year: Int, source: Int?) = api.createYear(christmasBody("year" to year, "copy_from_year" to source).toChristmasRequestBody()).data
     suspend fun dashboard(year: Int) = api.dashboard(year).data
