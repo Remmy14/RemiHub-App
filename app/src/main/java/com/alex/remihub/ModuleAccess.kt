@@ -34,6 +34,7 @@ internal fun canAccessRoute(user: AuthenticatedUser, route: String, accessReady:
         path == Screen.Vehicles.route -> "vehicles"
         path == Screen.BlueJackets.route -> "blue_jackets"
         path == Screen.Adventures.route -> "adventures"
+        path == Screen.DrinkTracker.route -> "drink_tracker"
         path == Screen.Christmas.route -> "christmas"
         else -> return false
     }

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.alex.remihub.agent.AgentAccessPolicy
 import com.alex.remihub.agent.AgentScreen
 import com.alex.remihub.adventures.AdventuresScreen
+import com.alex.remihub.drinktracker.DrinkTrackerScreen
 import com.alex.remihub.poolmonitor.SwimmingPoolScreen
 import com.alex.remihub.race.RaceDayApp
 import com.alex.remihub.plex.PlexDownloaderScreen
@@ -181,6 +182,7 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
         ModuleConfig(Screen.Mead.route, "Mead", R.drawable.mead_icon, 15),
         ModuleConfig(Screen.BlueJackets.route, "Blue Jackets", R.drawable.blue_jackets_icon, 17),
         ModuleConfig(Screen.Adventures.route, "Adventures", R.drawable.adventures_icon, 18),
+        ModuleConfig(Screen.DrinkTracker.route, "Drink Tracker", R.drawable.drink_tracker_icon, 21),
         ModuleConfig(Screen.Christmas.route, "Christmas Planner", R.drawable.christmas_icon, 20)
     )
 
@@ -451,6 +453,7 @@ fun RemiHubApp(
         accessControlled(Screen.Mead.route) { MeadScreen() }
         accessControlled(Screen.BlueJackets.route) { BlueJacketsScreen() }
         accessControlled(Screen.Adventures.route) { AdventuresScreen(currentUser.value.id, onBack = { navController.popBackStack() }) }
+        accessControlled(Screen.DrinkTracker.route) { DrinkTrackerScreen(onBack = { navController.popBackStack() }) }
         accessControlled(Screen.Christmas.route) {
             ChristmasScreen(authenticatedUser.id, sharedChristmasLink, shareVersion, onShareConsumed, onBack = { navController.popBackStack() })
         }

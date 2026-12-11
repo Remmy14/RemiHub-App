@@ -20,7 +20,7 @@ class ModuleAccessTest {
             Screen.Finance.route to "finance", Screen.KidsInvesting.route to "kids_investing",
             Screen.Mead.route to "mead", Screen.Spotify.route to "spotify",
             Screen.Vehicles.route to "vehicles", Screen.BlueJackets.route to "blue_jackets",
-            Screen.Adventures.route to "adventures", Screen.Christmas.route to "christmas"
+            Screen.Adventures.route to "adventures", Screen.DrinkTracker.route to "drink_tracker", Screen.Christmas.route to "christmas"
         )
         defaultRemiHubModules().filterNot { it.route in setOf(Screen.RaceDay.route, Screen.Settings.route) }
             .forEach { tile -> assertTrue("Unmapped tile ${tile.route}", tile.route in routes) }
