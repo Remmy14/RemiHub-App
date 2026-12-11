@@ -15,8 +15,19 @@ data class DraftStatus(
     val status: String,
     val current_picker: String,
     val on_deck: List<String>,
-    val total_picks: Int
+    val total_picks: Int,
+    val participants: List<String> = emptyList()
 )
+
+data class RecentPick(
+    val participant: String,
+    val driver_name: String,
+    val car_number: String,
+    val pick_number: Int
+)
+
+data class AssignedDriver(val number: String, val name: String)
+typealias PoolAssignments = Map<String, List<AssignedDriver>>
 
 interface DraftService {
     @POST("/race/submitDraftOrder")
@@ -36,6 +47,15 @@ interface DraftService {
 
     @GET("/race/getStartingGridStatus")
     suspend fun getStartingGridStatus(@Query("pool_id") poolId: Int): List<Driver>
+
+    @GET("/race/getPoolAssignments")
+    suspend fun getPoolAssignments(@Query("pool_id") poolId: Int): PoolAssignments
+
+    @GET("/race/getRecentPicks")
+    suspend fun getRecentPicks(
+        @Query("pool_id") poolId: Int,
+        @Query("limit") limit: Int
+    ): List<RecentPick>
 
     @POST("/race/submitPick")
     suspend fun submitPick(@Query("pool_id") poolId: Int, @Body pick: String)

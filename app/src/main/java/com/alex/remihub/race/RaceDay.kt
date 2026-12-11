@@ -52,7 +52,7 @@ import com.alex.remihub.common.RetrofitClient
 import kotlinx.coroutines.launch
 
 enum class RaceDayTab {
-    Race, Setup, DraftSetup, Draft, History
+    Race, Setup, DraftSetup, Draft, Companion, History
 }
 
 @Composable
@@ -109,6 +109,12 @@ fun RaceDayApp() {
                     label = { BottomNavLabel("Draft") }
                 )
                 NavigationBarItem(
+                    selected = currentTab == RaceDayTab.Companion,
+                    onClick = { currentTab = RaceDayTab.Companion },
+                    icon = { Icon(Icons.Default.DirectionsCar, contentDescription = "Companion") },
+                    label = { BottomNavLabel("Guide") }
+                )
+                NavigationBarItem(
                     selected = currentTab == RaceDayTab.History,
                     onClick = { currentTab = RaceDayTab.History },
                     icon = { Icon(Icons.Default.DirectionsCar, contentDescription = "History") },
@@ -150,6 +156,7 @@ fun RaceDayApp() {
 
                 RaceDayTab.DraftSetup -> DraftSetupScreen()
                 RaceDayTab.Draft -> DraftScreen()
+                RaceDayTab.Companion -> DraftCompanionScreen { currentTab = RaceDayTab.Race }
                 RaceDayTab.History -> HistoryScreen()
             }
         }
@@ -585,6 +592,7 @@ fun RaceScreen(
     onUpdateLeaderboard: (List<LeaderboardEntry>, String?) -> Unit,
     onError: (String) -> Unit
 ) {
+    var raceStatus by remember { mutableStateOf<String?>(null) }
 
     fun fetchAndUpdate(
         onSuccess: (List<LeaderboardEntry>, String?) -> Unit,
@@ -597,6 +605,7 @@ fun RaceScreen(
                 val standings = result.standings ?: emptyList()
 
                 withContext(Dispatchers.Main) {
+                    raceStatus = result.race_status
                     if (standings.isEmpty()) {
                         if (poolLoaded) {
                             onError("Pool loaded! Waiting for race start...")
@@ -646,6 +655,7 @@ fun RaceScreen(
             try {
                 selectedPool?.let { pool ->
                     val result = RetrofitClient.leaderboardService.getLeaderboard(pool.id)
+                    raceStatus = result.race_status
                     onUpdateLeaderboard(result.standings ?: emptyList(), result.updatedAt)
                 }
             } catch (e: Exception) {
@@ -764,6 +774,8 @@ fun RaceScreen(
                                 text = { Text(pool.name) },
                                 onClick = {
                                     selectedPool = pool
+                                    raceStatus = null
+                                    onUpdateLeaderboard(emptyList(), null)
                                     dropdownExpanded = false
                                 }
                             )
@@ -786,6 +798,9 @@ fun RaceScreen(
                 }
 
                 // Individual leaderboard cards
+                if (raceStatus == "RACE_COMPLETED" && leaderboard.any {
+                    averageComparison(raceStatus, it.original_average_position, it.average_position) != null
+                }) Text("Average position · Lower is better", style = MaterialTheme.typography.bodySmall)
                 leaderboard.forEachIndexed { index, entry ->
                     val ownsRaceLeader = entry.drivers.any { it.position == 1 }
                     Card(
@@ -818,25 +833,29 @@ fun RaceScreen(
                                     )
                                 }
 
-                                // Show the average position
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    tonalElevation = 2.dp
-                                ) {
-                                    Text(
-                                        text = "Avg ${entry.average_position}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
+                                val comparison = averageComparison(raceStatus, entry.original_average_position, entry.average_position)
+                                if (comparison == null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        tonalElevation = 2.dp
+                                    ) {
+                                        Text("Avg ${entry.average_position}", modifier = Modifier.padding(8.dp))
+                                    }
                                 }
+                            }
+
+                            averageComparison(raceStatus, entry.original_average_position, entry.average_position)?.let { comparison ->
+                                Text("Draft avg ${comparison.draft} → Final avg ${comparison.final}")
+                                Text(if (comparison.direction == "equal") "No change" else
+                                    "${if (comparison.direction == "better") "↑" else "↓"} ${comparison.change} ${comparison.direction}")
                             }
 
                             entry.drivers.forEach { driver ->
                                 val isRaceLeader = driver.position == 1
                                 Text(
-                                    text = if (isRaceLeader) "🥛 ${driver.position} - #${driver.number} ${driver.name}"
-                                    else "• ${driver.position} - #${driver.number} ${driver.name}",
+                                    text = "${if (isRaceLeader) "🥛" else "•"} ${driver.position} - #${driver.number} ${driver.name}" +
+                                        (positionMovement(driver.starting_position, driver.position)?.let { " ($it)" } ?: ""),
                                     style = if (isRaceLeader) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
                                     color = if (isRaceLeader) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(start = if (isRaceLeader) 0.dp else 8.dp)
@@ -1907,6 +1926,13 @@ fun HistoryResultsList(entries: List<RaceArchiveEntry>) {
         val averageFinish = result.second
         val drivers = result.third
         val ownsRaceWinner = drivers.any { it.finishing_position == 1 }
+        val archiveComparison = if (drivers.isNotEmpty() && drivers.all {
+            (it.starting_position ?: 0) > 0 && (it.finishing_position ?: 0) > 0
+        }) averageComparison(
+            "RACE_COMPLETED",
+            drivers.mapNotNull { it.starting_position }.average(),
+            drivers.mapNotNull { it.finishing_position }.average()
+        ) else null
 
         Card(
             modifier = Modifier
@@ -1949,6 +1975,12 @@ fun HistoryResultsList(entries: List<RaceArchiveEntry>) {
                     }
                 }
 
+                archiveComparison?.let { comparison ->
+                    Text("Draft avg ${comparison.draft} → Final avg ${comparison.final}")
+                    Text(if (comparison.direction == "equal") "No change" else
+                        "${if (comparison.direction == "better") "↑" else "↓"} ${comparison.change} ${comparison.direction}")
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 drivers.forEach { driver ->
@@ -1973,7 +2005,9 @@ fun HistoryResultsList(entries: List<RaceArchiveEntry>) {
                     )
 
                     Text(
-                        text = "Start $startText • $pickText • $statusText",
+                        text = "Start $startText" +
+                            (positionMovement(driver.starting_position, driver.finishing_position)?.let { " • Movement $it" } ?: "") +
+                            " • $pickText • $statusText",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.Gray,
                         modifier = Modifier.padding(start = 20.dp, bottom = 4.dp)
