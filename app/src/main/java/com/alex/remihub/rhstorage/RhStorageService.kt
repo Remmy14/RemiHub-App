@@ -2,6 +2,10 @@ package com.alex.remihub.rhstorage
 
 import com.google.gson.annotations.SerializedName
 import retrofit2.http.GET
+import retrofit2.http.Body
+import retrofit2.http.PATCH
+import retrofit2.http.POST
+import retrofit2.http.DELETE
 
 data class DriftSummary(
     @SerializedName("total")
@@ -143,4 +147,10 @@ data class RhStorageStatusResponse(
 interface RhStorageService {
     @GET("/rh-storage/status")
     suspend fun getStatus(): RhStorageStatusResponse
+
+    @GET("rh-storage/workers/config") suspend fun workerConfig(): WorkerEnvelope<WorkerConfiguration>
+    @GET("rh-storage/workers") suspend fun workers(): WorkerEnvelope<WorkerMonitoring>
+    @PATCH("rh-storage/workers/config") suspend fun setWorkers(@Body request: DefaultWorkersUpdate): WorkerEnvelope<WorkerConfiguration>
+    @POST("rh-storage/workers/boost") suspend fun boostWorkers(@Body request: WorkerBoostRequest): WorkerEnvelope<WorkerConfiguration>
+    @DELETE("rh-storage/workers/boost") suspend fun clearBoost(): WorkerEnvelope<WorkerConfiguration>
 }

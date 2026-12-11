@@ -49,6 +49,8 @@ class ModuleAccessTest {
         val admin = AuthenticatedUser("id", "admin@example.invalid", null, "admin", listOf("*"))
         assertTrue(canAccessRoute(admin, Screen.Christmas.route))
         assertTrue(canAccessRoute(admin, Screen.Agent.route))
+        assertTrue(canAccessRoute(admin, Screen.ServiceHealth.route))
+        assertFalse(canAccessRoute(member("*"), Screen.ServiceHealth.route))
         assertFalse(canAccessRoute(member("*"), Screen.Agent.route))
         assertFalse(canAccessRoute(AuthenticatedUser("id", "m@example.invalid", null, "member", null), Screen.Pool.route))
         assertTrue(privateModuleGrants.map { it.key }.containsAll(listOf("drink_tracker", "christmas")))

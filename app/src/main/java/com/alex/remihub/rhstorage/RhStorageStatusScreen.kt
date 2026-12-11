@@ -71,7 +71,7 @@ private data class RhStorageTotals(
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
-fun RhStorageStatusScreen() {
+fun RhStorageStatusScreen(isAdmin: Boolean = false) {
     var status by remember { mutableStateOf<RhStorageStatusResponse?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var selectedPoolId by remember { mutableStateOf("all") }
@@ -186,6 +186,8 @@ fun RhStorageStatusScreen() {
                 service = status?.service,
                 totals = totals
             )
+
+            WorkerManagement(isAdmin = isAdmin)
 
             if (status == null && errorMessage == null) {
                 Text(

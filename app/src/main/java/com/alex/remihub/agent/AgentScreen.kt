@@ -99,7 +99,7 @@ fun AgentScreen(
     } else {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("cards" to "Cards", "backlog" to "Backlog", "usage" to "Codex Usage").forEach { (id, label) ->
+                listOf("cards" to "Cards", "backlog" to "Backlog", "usage" to "Codex Usage", "statistics" to "Statistics").forEach { (id, label) ->
                     FilterChip(selected = section == id, onClick = { changeSection(id) }, label = { Text(label) })
                 }
             }
@@ -113,6 +113,7 @@ fun AgentScreen(
                     }
                 )
                 "usage" -> CodexUsageScreen(viewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "agent-usage-all"))
+                "statistics" -> AgentStatisticsScreen()
                 else -> AgentCardListScreen(
                     state = state,
                     onRefresh = viewModel::refreshCards,

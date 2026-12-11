@@ -13,6 +13,8 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 
 interface AgentService {
+    @GET("agent/statistics")
+    suspend fun statistics(@Query("period") period: String): StatisticsEnvelope
     @GET("agent/attachments/{id}")
     suspend fun attachment(@Path("id") id: String): okhttp3.ResponseBody
 

@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 // Submodule imports
 import com.alex.remihub.agent.AgentAccessPolicy
 import com.alex.remihub.agent.AgentScreen
+import com.alex.remihub.health.ServiceHealthScreen
 import com.alex.remihub.adventures.AdventuresScreen
 import com.alex.remihub.drinktracker.DrinkTrackerScreen
 import com.alex.remihub.poolmonitor.SwimmingPoolScreen
@@ -188,6 +189,7 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
 
     if (includeAgent) {
         modules += ModuleConfig(Screen.Agent.route, "Agent", R.drawable.agent_icon, 16)
+        modules += ModuleConfig(Screen.ServiceHealth.route, "Service Health", R.drawable.service_health_icon, 22)
     }
 
     return modules
@@ -394,7 +396,7 @@ fun RemiHubApp(
                 )
             }
         }
-        accessControlled(Screen.RhStorage.route) { RhStorageStatusScreen() }
+        accessControlled(Screen.RhStorage.route) { RhStorageStatusScreen(isAdmin = AgentAccessPolicy.isAdmin(currentUser.value.role)) }
         accessControlled(Screen.KidsInvesting.route) { KidsInvestingScreen() }
         accessControlled(Screen.Spotify.route) { SpotifyReviewScreen() }
         accessControlled(Screen.Fitness.route) {
@@ -458,6 +460,7 @@ fun RemiHubApp(
             ChristmasScreen(authenticatedUser.id, sharedChristmasLink, shareVersion, onShareConsumed, onBack = { navController.popBackStack() })
         }
         accessControlled(Screen.Agent.route) { AgentScreen() }
+        accessControlled(Screen.ServiceHealth.route) { ServiceHealthScreen() }
         accessControlled(Screen.Settings.route) {
             SettingsScreen(
                 authenticatedUser = currentUser.value,

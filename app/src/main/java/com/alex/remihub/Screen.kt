@@ -64,6 +64,7 @@ sealed class Screen(val route: String) {
     object Mead : Screen("mead")
     object BlueJackets : Screen("blue_jackets")
     object Agent : Screen("agent")
+    object ServiceHealth : Screen("service_health")
     object Adventures : Screen("adventures")
     object DrinkTracker : Screen("drink_tracker")
     object Christmas : Screen("christmas")

@@ -13,7 +13,7 @@ internal fun canAccessRoute(user: AuthenticatedUser, route: String, accessReady:
         path == Screen.Settings.route || path == Screen.TileOrderSettings.route ||
         path == Screen.AboutSettings.route) return true
     if (!accessReady) return false
-    if (path == Screen.Agent.route || path == Screen.PortalSettings.route ||
+    if (path == Screen.Agent.route || path == Screen.ServiceHealth.route || path == Screen.PortalSettings.route ||
         path == Screen.UserManagementSettings.route) return AgentAccessPolicy.isAdmin(user.role)
     val grant = when {
         path == Screen.Pool.route || path == Screen.PoolMonitorSettings.route -> "pool"
