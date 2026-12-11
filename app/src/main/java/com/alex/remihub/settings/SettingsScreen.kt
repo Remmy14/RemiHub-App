@@ -48,6 +48,7 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     onTileOrderClick: () -> Unit,
     onPoolMonitorClick: () -> Unit,
+    canUsePool: Boolean = true,
     onAboutClick: () -> Unit,
     onPortalClick: () -> Unit,
     onUserManagementClick: () -> Unit
@@ -130,7 +131,7 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Card(
+        if (canUsePool) Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -199,7 +200,7 @@ private fun SettingsEntry(title: String, description: String, onClick: () -> Uni
 }
 
 @Composable
-fun TileOrderScreen(defaultModules: List<ModuleConfig>) {
+fun TileOrderScreen(defaultModules: List<ModuleConfig>, availableModules: List<ModuleConfig>) {
     val context = LocalContext.current
     val repository = remember { SettingsRepository(context) }
     val scope = rememberCoroutineScope()
@@ -211,13 +212,14 @@ fun TileOrderScreen(defaultModules: List<ModuleConfig>) {
         .getModuleSettings(defaultModules)
         .collectAsState(initial = emptyList())
 
-    val orderedSettings = settings.sortedBy { it.sortOrder }
+    val availableRoutes = availableModules.map { it.route }.toSet()
+    val orderedSettings = settings.filter { it.route in availableRoutes }.sortedBy { it.sortOrder }
     var workingSettings by remember { mutableStateOf(emptyList<ModuleSettings>()) }
     var draggedRoute by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var itemHeightPx by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(settings, draggedRoute) {
+    LaunchedEffect(orderedSettings, draggedRoute) {
         if (draggedRoute == null) {
             workingSettings = orderedSettings
         }
@@ -244,9 +246,10 @@ fun TileOrderScreen(defaultModules: List<ModuleConfig>) {
         Spacer(modifier = Modifier.height(16.dp))
 
         OutlinedButton(
+            enabled = settings.isNotEmpty(),
             onClick = {
                 scope.launch {
-                    repository.reset(defaultModules)
+                    repository.saveModuleSettings(resetAvailableModules(settings, availableModules))
                 }
             }
         ) {
@@ -260,7 +263,7 @@ fun TileOrderScreen(defaultModules: List<ModuleConfig>) {
             verticalArrangement = Arrangement.spacedBy(itemSpacing)
         ) {
             items(workingSettings, key = { it.route }) { setting ->
-                val module = defaultModules.firstOrNull { it.route == setting.route }
+                val module = availableModules.firstOrNull { it.route == setting.route }
                     ?: return@items
 
                 val isSettingsTile = setting.route == Screen.Settings.route
@@ -339,16 +342,7 @@ fun TileOrderScreen(defaultModules: List<ModuleConfig>) {
 
                             scope.launch {
                                 repository.saveModuleSettings(
-                                    reorderedSettings.mapIndexed { index, moduleSetting ->
-                                        moduleSetting.copy(
-                                            sortOrder = index,
-                                            visible = if (moduleSetting.route == Screen.Settings.route) {
-                                                true
-                                            } else {
-                                                moduleSetting.visible
-                                            }
-                                        )
-                                    }
+                                    reorderAvailableModules(settings, reorderedSettings)
                                 )
                             }
                         }

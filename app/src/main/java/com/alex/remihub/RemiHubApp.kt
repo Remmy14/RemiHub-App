@@ -21,6 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NamedNavArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -80,6 +83,7 @@ import com.alex.remihub.settings.AboutScreen
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -154,7 +158,7 @@ internal fun homeLayoutSpecFor(availableWidth: Dp): HomeLayoutSpec {
 }
 
 internal fun canUseChristmas(user: AuthenticatedUser): Boolean =
-    AgentAccessPolicy.isAdmin(user.role) || user.modules?.contains("christmas") == true
+    canAccessModule(user, "christmas")
 
 fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
     val modules = mutableListOf(
@@ -191,8 +195,14 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
 fun RemiHubApp(
     availableUpdate: AppReleaseInfo? = null,
     authenticatedUser: AuthenticatedUser,
+    accessReady: Boolean = true,
+    accessUnavailable: Boolean = false,
+    onRetryAccess: () -> Unit = {},
+    onRequestModule: (String, (Boolean) -> Unit) -> Unit = { _, result -> result(false) },
     initialFitnessTab: String? = null,
     financeHealthIntentVersion: Int = 0,
+    onFitnessIntentConsumed: () -> Unit = {},
+    onFinanceHealthIntentConsumed: () -> Unit = {},
     sharedChristmasLink: String? = null,
     shareVersion: Int = 0,
     onShareConsumed: () -> Unit = {},
@@ -202,55 +212,97 @@ fun RemiHubApp(
     val isAdmin = remember(authenticatedUser.role) {
         AgentAccessPolicy.isAdmin(authenticatedUser.role)
     }
-    val defaultModules = remember(isAdmin, authenticatedUser.modules) {
-        defaultRemiHubModules(includeAgent = isAdmin).filter { module ->
-            (module.route != Screen.Challenges.route || isAdmin || authenticatedUser.modules?.contains("fitness_challenges") == true) &&
-                (module.route != Screen.Adventures.route || isAdmin || authenticatedUser.modules?.contains("adventures") == true) &&
-                (module.route != Screen.Christmas.route || canUseChristmas(authenticatedUser))
+    val currentUser = rememberUpdatedState(authenticatedUser)
+    val currentAccessReady = rememberUpdatedState(accessReady)
+    val currentAccessUnavailable = rememberUpdatedState(accessUnavailable)
+    val currentRetryAccess = rememberUpdatedState(onRetryAccess)
+    val allModules = remember(isAdmin) { defaultRemiHubModules(includeAgent = isAdmin) }
+    val defaultModules = remember(allModules, authenticatedUser.modules, accessReady) {
+        allModules.filter { module ->
+            canAccessRoute(authenticatedUser, module.route, accessReady)
+        }
+    }
+    val currentAllModules = rememberUpdatedState(allModules)
+    val currentModules = rememberUpdatedState(defaultModules)
+    fun NavGraphBuilder.accessControlled(
+        route: String,
+        arguments: List<NamedNavArgument> = emptyList(),
+        content: @Composable (NavBackStackEntry) -> Unit
+    ) {
+        composable(route = route, arguments = arguments) { entry ->
+            if (canAccessRoute(currentUser.value, route, currentAccessReady.value)) content(entry)
+            else AccessDeniedScreen { navController.navigate(Screen.Main.route) { popUpTo(Screen.Main.route) } }
         }
     }
     var fitnessRefreshToken by remember { mutableStateOf(0) }
     var financeRefreshToken by remember { mutableStateOf(0) }
+    var deliveredShareVersion by rememberSaveable(authenticatedUser.id) { mutableStateOf(0) }
     var autographHelmetId by rememberSaveable(authenticatedUser.id) { mutableStateOf<String?>(null) }
     val manualAccountsViewModel = if (isAdmin) viewModel<ManualAccountsViewModel>() else null
     val financeHealthViewModel = if (isAdmin) viewModel<FinanceHealthViewModel>() else null
-    LaunchedEffect(initialFitnessTab) {
-        if (initialFitnessTab == NotificationRouting.FitnessWeightTab) {
-            navController.navigate(Screen.Fitness.weightRoute()) {
-                launchSingleTop = true
+    LaunchedEffect(initialFitnessTab, accessReady, authenticatedUser.modules) {
+        if (initialFitnessTab == NotificationRouting.FitnessWeightTab && accessReady) {
+            if (canAccessRoute(authenticatedUser, Screen.Fitness.route)) {
+                navController.navigate(Screen.Fitness.weightRoute()) {
+                    launchSingleTop = true
+                }
+            } else {
+                navController.navigate(Screen.ModuleUnavailable.route) { launchSingleTop = true }
             }
+            onFitnessIntentConsumed()
         }
     }
-    LaunchedEffect(financeHealthIntentVersion, isAdmin) {
-        if (financeHealthIntentVersion > 0 && isAdmin) {
-            navController.navigate(Screen.FinanceHealth.route) { launchSingleTop = true }
+    LaunchedEffect(financeHealthIntentVersion, isAdmin, accessReady) {
+        if (financeHealthIntentVersion > 0 && accessReady) {
+            if (isAdmin && canAccessRoute(authenticatedUser, Screen.FinanceHealth.route)) {
+                navController.navigate(Screen.FinanceHealth.route) { launchSingleTop = true }
+            } else {
+                navController.navigate(Screen.ModuleUnavailable.route) { launchSingleTop = true }
+            }
+            onFinanceHealthIntentConsumed()
         }
     }
-    val christmasAllowed = canUseChristmas(authenticatedUser)
-    LaunchedEffect(shareVersion, christmasAllowed) {
-        if (shareVersion > 0 && sharedChristmasLink != null && christmasAllowed) {
-            navController.navigate(Screen.Christmas.route) { launchSingleTop = true }
+    LaunchedEffect(shareVersion, accessReady, authenticatedUser.modules, sharedChristmasLink) {
+        if (shareVersion > deliveredShareVersion && sharedChristmasLink != null && accessReady) {
+            if (canUseChristmas(authenticatedUser)) {
+                navController.navigate(Screen.Christmas.route) { launchSingleTop = true }
+            } else {
+                navController.navigate(Screen.ModuleUnavailable.route) { launchSingleTop = true }
+                onShareConsumed()
+            }
+            deliveredShareVersion = shareVersion
         }
     }
 
     NavHost(navController = navController, startDestination = Screen.Main.route) {
-        composable(Screen.Main.route) {
+        accessControlled(Screen.ModuleUnavailable.route) {
+            AccessDeniedScreen { navController.navigate(Screen.Main.route) { popUpTo(Screen.Main.route) } }
+        }
+        accessControlled(Screen.Main.route) {
             MainScreen(
                 navController = navController,
-                defaultModules = defaultModules
+                defaultModules = currentModules.value,
+                accessUnavailable = currentAccessUnavailable.value,
+                onRetryAccess = currentRetryAccess.value,
+                onNavigate = { route ->
+                    if (route == Screen.RaceDay.route || route == Screen.Settings.route) navController.navigate(route)
+                    else onRequestModule(route) { allowed ->
+                        navController.navigate(if (allowed) route else Screen.ModuleUnavailable.route)
+                    }
+                }
             )
         }
-        composable(Screen.RaceDay.route) { RaceDayApp() }
-        composable(Screen.Pool.route) { SwimmingPoolScreen() }
-        composable(Screen.Plex.route) { PlexDownloaderScreen() }
-        composable(Screen.FieldWatch.route) { FieldWatchScreen() }
-        composable(Screen.AutoLogin.route) { AutoLoginScreen() }
-        composable(Screen.SpeedTest.route) { SpeedTestScreen() }
-        composable(Screen.Autographs.route) {
+        accessControlled(Screen.RaceDay.route) { RaceDayApp() }
+        accessControlled(Screen.Pool.route) { SwimmingPoolScreen() }
+        accessControlled(Screen.Plex.route) { PlexDownloaderScreen() }
+        accessControlled(Screen.FieldWatch.route) { FieldWatchScreen() }
+        accessControlled(Screen.AutoLogin.route) { AutoLoginScreen() }
+        accessControlled(Screen.SpeedTest.route) { SpeedTestScreen() }
+        accessControlled(Screen.Autographs.route) {
             AddAutographScreen(initialHelmetId = autographHelmetId, onHelmetSelected = { autographHelmetId = it })
         }
-        composable(Screen.Weather.route) { WeatherScreen() }
-        composable(Screen.Finance.route) {
+        accessControlled(Screen.Weather.route) { WeatherScreen() }
+        accessControlled(Screen.Finance.route) {
             FinanceScreen(
                 refreshToken = financeRefreshToken,
                 canManageManualAccounts = isAdmin,
@@ -259,7 +311,7 @@ fun RemiHubApp(
             )
         }
         financeHealthViewModel?.let { healthViewModel ->
-            composable(Screen.FinanceHealth.route) {
+            accessControlled(Screen.FinanceHealth.route) {
                 FinanceHealthScreen(
                     userId = authenticatedUser.id,
                     viewModel = healthViewModel,
@@ -267,7 +319,7 @@ fun RemiHubApp(
                     onAccount = { id -> navController.navigate(Screen.FinanceHealthAccount.routeFor(id)) }
                 )
             }
-            composable(
+            accessControlled(
                 route = Screen.FinanceHealthAccount.route,
                 arguments = listOf(navArgument(Screen.FinanceHealthAccount.AccountIdArg) { type = NavType.StringType })
             ) { entry ->
@@ -279,7 +331,7 @@ fun RemiHubApp(
                     onDirectoryAccount = { navController.navigate(Screen.FinanceDirectoryAccount.routeFor(it)) }
                 )
             }
-            composable(
+            accessControlled(
                 route = Screen.FinanceDirectoryAccount.route,
                 arguments = listOf(navArgument(Screen.FinanceHealthAccount.AccountIdArg) { type = NavType.StringType })
             ) { entry ->
@@ -288,7 +340,7 @@ fun RemiHubApp(
             }
         }
         manualAccountsViewModel?.let { accountsViewModel ->
-            composable(Screen.ManualAccounts.route) {
+            accessControlled(Screen.ManualAccounts.route) {
                 ManualAccountsListScreen(
                     viewModel = accountsViewModel,
                     onBack = { navController.popBackStack() },
@@ -296,7 +348,7 @@ fun RemiHubApp(
                     onAccount = { id -> navController.navigate(Screen.ManualAccountDetail.routeFor(id)) }
                 )
             }
-            composable(Screen.ManualAccountCreate.route) {
+            accessControlled(Screen.ManualAccountCreate.route) {
                 ManualAccountEditorScreen(
                     accountId = null,
                     viewModel = accountsViewModel,
@@ -308,7 +360,7 @@ fun RemiHubApp(
                     }
                 )
             }
-            composable(
+            accessControlled(
                 route = Screen.ManualAccountDetail.route,
                 arguments = listOf(navArgument(Screen.ManualAccountDetail.AccountIdArg) {
                     type = NavType.StringType
@@ -322,7 +374,7 @@ fun RemiHubApp(
                     onEdit = { navController.navigate(Screen.ManualAccountEdit.routeFor(id)) }
                 )
             }
-            composable(
+            accessControlled(
                 route = Screen.ManualAccountEdit.route,
                 arguments = listOf(navArgument(Screen.ManualAccountDetail.AccountIdArg) {
                     type = NavType.StringType
@@ -340,16 +392,16 @@ fun RemiHubApp(
                 )
             }
         }
-        composable(Screen.RhStorage.route) { RhStorageStatusScreen() }
-        composable(Screen.KidsInvesting.route) { KidsInvestingScreen() }
-        composable(Screen.Spotify.route) { SpotifyReviewScreen() }
-        composable(Screen.Fitness.route) {
+        accessControlled(Screen.RhStorage.route) { RhStorageStatusScreen() }
+        accessControlled(Screen.KidsInvesting.route) { KidsInvestingScreen() }
+        accessControlled(Screen.Spotify.route) { SpotifyReviewScreen() }
+        accessControlled(Screen.Fitness.route) {
             FitnessScreen(
                 refreshToken = fitnessRefreshToken
             )
         }
-        composable(Screen.Challenges.route) { ChallengeScreen(authenticatedUser) }
-        composable(
+        accessControlled(Screen.Challenges.route) { ChallengeScreen(currentUser.value) }
+        accessControlled(
             route = Screen.Fitness.RouteWithArgs,
             arguments = listOf(
                 navArgument(Screen.Fitness.InitialTabArg) {
@@ -368,9 +420,9 @@ fun RemiHubApp(
                 initialTab = tab
             )
         }
-        composable(Screen.Vehicles.route) { VehiclesScreen() }
-        composable(Screen.Weightlifting.route) { WeightliftingScreen() }
-        composable(
+        accessControlled(Screen.Vehicles.route) { VehiclesScreen() }
+        accessControlled(Screen.Weightlifting.route) { WeightliftingScreen() }
+        accessControlled(
             route = Screen.Weightlifting.RouteWithArgs,
             arguments = listOf(
                 navArgument(Screen.Weightlifting.FitnessScheduledWorkoutIdArg) {
@@ -396,19 +448,16 @@ fun RemiHubApp(
                 }
             )
         }
-        composable(Screen.Mead.route) { MeadScreen() }
-        composable(Screen.BlueJackets.route) { BlueJacketsScreen() }
-        if (isAdmin || authenticatedUser.modules?.contains("adventures") == true)
-            composable(Screen.Adventures.route) { AdventuresScreen(authenticatedUser.id, onBack = { navController.popBackStack() }) }
-        if (christmasAllowed) composable(Screen.Christmas.route) {
+        accessControlled(Screen.Mead.route) { MeadScreen() }
+        accessControlled(Screen.BlueJackets.route) { BlueJacketsScreen() }
+        accessControlled(Screen.Adventures.route) { AdventuresScreen(currentUser.value.id, onBack = { navController.popBackStack() }) }
+        accessControlled(Screen.Christmas.route) {
             ChristmasScreen(authenticatedUser.id, sharedChristmasLink, shareVersion, onShareConsumed, onBack = { navController.popBackStack() })
         }
-        if (isAdmin) {
-            composable(Screen.Agent.route) { AgentScreen() }
-        }
-        composable(Screen.Settings.route) {
+        accessControlled(Screen.Agent.route) { AgentScreen() }
+        accessControlled(Screen.Settings.route) {
             SettingsScreen(
-                authenticatedUser = authenticatedUser,
+                authenticatedUser = currentUser.value,
                 onSignOut = {
                     if (financeHealthViewModel == null) onSignOut()
                     else financeHealthViewModel.clearForSignOut(authenticatedUser.id, onSignOut)
@@ -417,8 +466,11 @@ fun RemiHubApp(
                     navController.navigate(Screen.TileOrderSettings.route)
                 },
                 onPoolMonitorClick = {
-                    navController.navigate(Screen.PoolMonitorSettings.route)
+                    onRequestModule(Screen.PoolMonitorSettings.route) { allowed ->
+                        navController.navigate(if (allowed) Screen.PoolMonitorSettings.route else Screen.ModuleUnavailable.route)
+                    }
                 },
+                canUsePool = canAccessRoute(currentUser.value, Screen.PoolMonitorSettings.route, currentAccessReady.value),
                 onAboutClick = {
                     navController.navigate(Screen.AboutSettings.route)
                 },
@@ -431,25 +483,47 @@ fun RemiHubApp(
             )
         }
 
-        composable(Screen.TileOrderSettings.route) {
-            TileOrderScreen(defaultModules = defaultModules)
+        accessControlled(Screen.TileOrderSettings.route) {
+            TileOrderScreen(
+                defaultModules = currentAllModules.value,
+                availableModules = currentModules.value
+            )
         }
-        composable(Screen.PoolMonitorSettings.route) {
+        accessControlled(Screen.PoolMonitorSettings.route) {
             PoolMonitorSettingsScreen()
         }
-        composable(Screen.AboutSettings.route) {
+        accessControlled(Screen.AboutSettings.route) {
             AboutScreen(initialAvailableUpdate = availableUpdate)
         }
-        if (isAdmin) {
-            composable(Screen.PortalSettings.route) { PortalSettingsScreen() }
-            composable(Screen.UserManagementSettings.route) { UserManagementScreen() }
-        }
+        accessControlled(Screen.PortalSettings.route) { PortalSettingsScreen() }
+        accessControlled(Screen.UserManagementSettings.route) { UserManagementScreen() }
     }
 }
+
+@Composable
+private fun AccessDeniedScreen(onHome: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Module access unavailable", style = MaterialTheme.typography.headlineMedium)
+        Text("This account cannot open this module with its current permissions.")
+        Button(onClick = onHome) { Text("Return home") }
+    }
+}
+
+@Composable
+private fun AccessRefreshNotice(onRetry: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Private module access is unavailable. Race Day and local settings remain available.")
+        OutlinedButton(onClick = onRetry) { Text("Retry permissions") }
+    }
+}
+
 @Composable
 fun MainScreen(
     navController: NavController,
-    defaultModules: List<ModuleConfig>
+    defaultModules: List<ModuleConfig>,
+    accessUnavailable: Boolean = false,
+    onRetryAccess: () -> Unit = {},
+    onNavigate: (String) -> Unit = { navController.navigate(it) }
 ) {
     val context = LocalContext.current
     val installedVersionLabel = getInstalledVersionLabel(context)
@@ -466,7 +540,7 @@ fun MainScreen(
                 null
             } else {
                 ModuleTile(module.title, module.imageRes) {
-                    navController.navigate(module.route)
+                    onNavigate(module.route)
                 } to (setting?.sortOrder ?: module.defaultOrder)
             }
         }
@@ -482,13 +556,17 @@ fun MainScreen(
             TabletHomeScreenContent(
                 modules = modules,
                 installedVersionLabel = installedVersionLabel,
-                layoutSpec = layoutSpec
+                layoutSpec = layoutSpec,
+                accessUnavailable = accessUnavailable,
+                onRetryAccess = onRetryAccess
             )
         } else {
             PhoneHomeScreenContent(
                 modules = modules,
                 installedVersionLabel = installedVersionLabel,
-                layoutSpec = layoutSpec
+                layoutSpec = layoutSpec,
+                accessUnavailable = accessUnavailable,
+                onRetryAccess = onRetryAccess
             )
         }
     }
@@ -498,7 +576,9 @@ fun MainScreen(
 private fun PhoneHomeScreenContent(
     modules: List<ModuleTile>,
     installedVersionLabel: String,
-    layoutSpec: HomeLayoutSpec
+    layoutSpec: HomeLayoutSpec,
+    accessUnavailable: Boolean,
+    onRetryAccess: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -508,6 +588,7 @@ private fun PhoneHomeScreenContent(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(modifier = Modifier.height(layoutSpec.topSpacer))
+        if (accessUnavailable) AccessRefreshNotice(onRetryAccess)
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(
@@ -561,7 +642,9 @@ private fun PhoneHomeScreenContent(
 private fun TabletHomeScreenContent(
     modules: List<ModuleTile>,
     installedVersionLabel: String,
-    layoutSpec: HomeLayoutSpec
+    layoutSpec: HomeLayoutSpec,
+    accessUnavailable: Boolean,
+    onRetryAccess: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -571,6 +654,7 @@ private fun TabletHomeScreenContent(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(modifier = Modifier.height(layoutSpec.topSpacer))
+        if (accessUnavailable) AccessRefreshNotice(onRetryAccess)
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(

@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets
 
 sealed class Screen(val route: String) {
     object Main : Screen("main")
+    object ModuleUnavailable : Screen("module_unavailable")
 
     // Sub Modules
     object RaceDay : Screen("race_day")

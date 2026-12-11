@@ -17,6 +17,13 @@ class AuthViewModel : ViewModel() {
         AuthUiState.CheckingSession
     )
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
+    private val _accessReady = MutableStateFlow(true)
+    val accessReady: StateFlow<Boolean> = _accessReady.asStateFlow()
+    private val _accessUnavailable = MutableStateFlow(false)
+    val accessUnavailable: StateFlow<Boolean> = _accessUnavailable.asStateFlow()
+    private var refreshingAccess = false
+    private val pendingAccessResults = mutableListOf<(AuthenticatedUser?) -> Unit>()
+    private var sessionGeneration = 0
 
     init {
         restoreSession()
@@ -33,6 +40,8 @@ class AuthViewModel : ViewModel() {
             runCatching {
                 repository.verifyCurrentSession()
             }.onSuccess { user ->
+                _accessReady.value = true
+                _accessUnavailable.value = false
                 _uiState.value = AuthUiState.Authenticated(user)
             }.onFailure { error ->
                 handleSessionFailure(error)
@@ -55,6 +64,8 @@ class AuthViewModel : ViewModel() {
             runCatching {
                 repository.signIn(normalizedEmail, password)
             }.onSuccess { user ->
+                _accessReady.value = true
+                _accessUnavailable.value = false
                 _uiState.value = AuthUiState.Authenticated(user)
             }.onFailure { error ->
                 repository.signOut()
@@ -66,8 +77,53 @@ class AuthViewModel : ViewModel() {
     }
 
     fun signOut() {
+        sessionGeneration++
+        refreshingAccess = false
+        pendingAccessResults.clear()
         repository.signOut()
+        _accessUnavailable.value = false
         _uiState.value = AuthUiState.SignedOut()
+    }
+
+    fun refreshAccess(onResult: (AuthenticatedUser?) -> Unit = {}) {
+        if (_uiState.value !is AuthUiState.Authenticated) {
+            return
+        }
+        pendingAccessResults += onResult
+        if (refreshingAccess) return
+        refreshingAccess = true
+        val generation = sessionGeneration
+        _accessReady.value = false
+        _accessUnavailable.value = false
+        viewModelScope.launch {
+            var verifiedUser: AuthenticatedUser? = null
+            try {
+                val user = repository.verifyCurrentSession()
+                if (generation != sessionGeneration) return@launch
+                _uiState.value = AuthUiState.Authenticated(user)
+                _accessReady.value = true
+                _accessUnavailable.value = false
+                verifiedUser = user
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                if (generation != sessionGeneration) return@launch
+                if (error is HttpException && error.code() in setOf(401, 403)) {
+                    handleSessionFailure(error)
+                } else {
+                    // Keep the public/local shell, but do not trust cached private grants.
+                    _accessUnavailable.value = true
+                }
+            } finally {
+                if (generation == sessionGeneration) {
+                    refreshingAccess = false
+                    val callbacks = pendingAccessResults.toList()
+                    pendingAccessResults.clear()
+                    if (_uiState.value is AuthUiState.Authenticated) {
+                        callbacks.forEach { it(verifiedUser) }
+                    }
+                }
+            }
+        }
     }
 
     private fun handleSessionFailure(error: Throwable) {

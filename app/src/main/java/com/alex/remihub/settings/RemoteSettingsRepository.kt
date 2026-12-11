@@ -64,7 +64,8 @@ val privateModuleGrants = listOf(
     ModuleGrant("finance", "Finance"), ModuleGrant("kids_investing", "Kids Investing"),
     ModuleGrant("mead", "Mead"), ModuleGrant("weightlifting", "Weightlifting"),
     ModuleGrant("spotify", "Spotify"), ModuleGrant("vehicles", "Vehicles"),
-    ModuleGrant("blue_jackets", "Blue Jackets"), ModuleGrant("adventures", "Adventures")
+    ModuleGrant("blue_jackets", "Blue Jackets"), ModuleGrant("adventures", "Adventures"),
+    ModuleGrant("drink_tracker", "Drink Tracker"), ModuleGrant("christmas", "Christmas Planner")
 )
 
 fun grantOptions(current: List<String>): List<ModuleGrant> {

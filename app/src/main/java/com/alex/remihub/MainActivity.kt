@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.alex.remihub.appupdate.AppReleaseInfo
 import com.alex.remihub.appupdate.AppUpdateRepository
 import com.alex.remihub.auth.AuthUiState
@@ -35,17 +38,39 @@ class MainActivity : ComponentActivity() {
     private var financeHealthIntentVersion by mutableStateOf(0)
     private var sharedChristmasLink by mutableStateOf<String?>(null)
     private var shareVersion by mutableStateOf(0)
+    private var intentVersion by mutableStateOf(0)
+    private var fitnessIntentHandled = false
+    private var financeHealthIntentHandled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        initialFitnessTab = fitnessInitialTab(intent)
-        if (financeHealthInitialRoute(intent)) financeHealthIntentVersion += 1
-        acceptSharedLink(intent)
+        fitnessIntentHandled = savedInstanceState?.getBoolean("fitness_intent_handled") == true
+        financeHealthIntentHandled = savedInstanceState?.getBoolean("finance_health_intent_handled") == true
+        if (!fitnessIntentHandled) initialFitnessTab = fitnessInitialTab(intent)
+        if (!financeHealthIntentHandled && financeHealthInitialRoute(intent)) financeHealthIntentVersion += 1
+        if (savedInstanceState == null) {
+            acceptSharedLink(intent)
+        } else {
+            shareVersion = savedInstanceState.getInt("share_version")
+            sharedChristmasLink = savedInstanceState.getString("shared_christmas_link")
+        }
 
         setContent {
             RemiHubTheme {
                 val authViewModel: AuthViewModel = viewModel()
                 val authState by authViewModel.uiState.collectAsState()
+                val accessReady by authViewModel.accessReady.collectAsState()
+                val accessUnavailable by authViewModel.accessUnavailable.collectAsState()
+                DisposableEffect(authViewModel) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) authViewModel.refreshAccess()
+                    }
+                    lifecycle.addObserver(observer)
+                    onDispose { lifecycle.removeObserver(observer) }
+                }
+                LaunchedEffect(intentVersion) {
+                    if (intentVersion > 0) authViewModel.refreshAccess()
+                }
 
                 when (val state = authState) {
                     AuthUiState.CheckingSession -> SessionCheckingScreen()
@@ -84,8 +109,24 @@ class MainActivity : ComponentActivity() {
                         RemiHubApp(
                             availableUpdate = availableUpdate,
                             authenticatedUser = state.user,
+                            accessReady = accessReady,
+                            accessUnavailable = accessUnavailable,
+                            onRetryAccess = { authViewModel.refreshAccess() },
+                            onRequestModule = { route, onAllowed ->
+                                authViewModel.refreshAccess { user ->
+                                    onAllowed(user != null && canAccessRoute(user, route))
+                                }
+                            },
                             initialFitnessTab = initialFitnessTab,
                             financeHealthIntentVersion = financeHealthIntentVersion,
+                            onFitnessIntentConsumed = {
+                                fitnessIntentHandled = true
+                                initialFitnessTab = null
+                            },
+                            onFinanceHealthIntentConsumed = {
+                                financeHealthIntentHandled = true
+                                financeHealthIntentVersion = 0
+                            },
                             sharedChristmasLink = sharedChristmasLink,
                             shareVersion = shareVersion,
                             onShareConsumed = { sharedChristmasLink = null },
@@ -106,8 +147,21 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         initialFitnessTab = fitnessInitialTab(intent)
-        if (financeHealthInitialRoute(intent)) financeHealthIntentVersion += 1
+        if (initialFitnessTab != null) fitnessIntentHandled = false
+        if (financeHealthInitialRoute(intent)) {
+            financeHealthIntentHandled = false
+            financeHealthIntentVersion += 1
+        }
         acceptSharedLink(intent)
+        intentVersion++
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("fitness_intent_handled", fitnessIntentHandled)
+        outState.putBoolean("finance_health_intent_handled", financeHealthIntentHandled)
+        outState.putInt("share_version", shareVersion)
+        outState.putString("shared_christmas_link", sharedChristmasLink)
+        super.onSaveInstanceState(outState)
     }
 
     private fun acceptSharedLink(intent: Intent?) {
