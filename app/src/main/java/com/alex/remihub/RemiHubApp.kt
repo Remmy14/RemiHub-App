@@ -39,7 +39,7 @@ import com.alex.remihub.adventures.AdventuresScreen
 import com.alex.remihub.drinktracker.DrinkTrackerScreen
 import com.alex.remihub.poolmonitor.SwimmingPoolScreen
 import com.alex.remihub.race.RaceDayApp
-import com.alex.remihub.plex.PlexDownloaderScreen
+import com.alex.remihub.plex.PlexMonitorScreen
 import com.alex.remihub.fieldwatch.FieldWatchScreen
 import com.alex.remihub.autologin.AutoLoginScreen
 import com.alex.remihub.speedtest.SpeedTestScreen
@@ -166,7 +166,7 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
         ModuleConfig(Screen.RaceDay.route, "RaceDay", R.drawable.race_day_icon, 0),
         ModuleConfig(Screen.Pool.route, "Pool Monitor", R.drawable.pool_monitor, 1),
         ModuleConfig(Screen.Weather.route, "Weather", R.drawable.weather_icon, 2),
-        ModuleConfig(Screen.Plex.route, "Plex Downloader", R.drawable.plex, 3),
+        ModuleConfig(Screen.Plex.route, "Plex Monitor", R.drawable.plex, 3),
         ModuleConfig(Screen.FieldWatch.route, "Field Watcher", R.drawable.field_watch_icon, 4),
         ModuleConfig(Screen.SpeedTest.route, "Speed Test", R.drawable.speed_test_icon, 5),
         ModuleConfig(Screen.Autographs.route, "Autographs", R.drawable.autographs_icon, 6),
@@ -296,7 +296,7 @@ fun RemiHubApp(
         }
         accessControlled(Screen.RaceDay.route) { RaceDayApp() }
         accessControlled(Screen.Pool.route) { SwimmingPoolScreen() }
-        accessControlled(Screen.Plex.route) { PlexDownloaderScreen() }
+        accessControlled(Screen.Plex.route) { PlexMonitorScreen() }
         accessControlled(Screen.FieldWatch.route) { FieldWatchScreen() }
         accessControlled(Screen.AutoLogin.route) { AutoLoginScreen() }
         accessControlled(Screen.SpeedTest.route) { SpeedTestScreen() }
