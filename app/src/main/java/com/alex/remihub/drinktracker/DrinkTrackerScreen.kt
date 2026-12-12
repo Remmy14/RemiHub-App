@@ -32,6 +32,8 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.alex.remihub.ui.ModuleIntro
+import com.alex.remihub.ui.StatePanel
 
 private enum class TrackerTab { Journal, Drinks, Statistics }
 private fun splitList(value: String) = value.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -64,7 +66,7 @@ private fun TimeButton(label: String, value: String, onChange: (String) -> Unit)
 
 @Composable
 private fun ErrorLine(error: String?) {
-    if (error != null) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
+    if (error != null) StatePanel("Tracker unavailable", error, Modifier.padding(8.dp), isError = true)
 }
 
 @Composable
@@ -88,14 +90,14 @@ fun DrinkTrackerScreen(onBack: () -> Unit, vm: DrinkTrackerViewModel = viewModel
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { if (editor != null) close() else onBack() }) { Text("Back") }
-            Text("Drink Tracker", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            ModuleIntro("Wellbeing", "Drink Tracker", "Journal and reactions", Modifier.weight(1f))
         }
         if (editor == null) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TrackerTab.entries.forEach { item ->
-                    TextButton(onClick = { tab = item; vm.clearError() }) {
-                        Text(item.name, fontWeight = if (tab == item) FontWeight.Bold else FontWeight.Normal)
-                    }
+                    FilterChip(selected = tab == item, onClick = { tab = item; vm.clearError() },
+                        label = { Text(item.name) })
                 }
             }
         }

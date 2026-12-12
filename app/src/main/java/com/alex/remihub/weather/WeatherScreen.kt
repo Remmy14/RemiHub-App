@@ -31,6 +31,8 @@ import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
+import com.alex.remihub.ui.ModuleIntro
+import com.alex.remihub.ui.StatePanel
 
 enum class WeatherChartType(
     val label: String,
@@ -118,13 +120,13 @@ fun WeatherScreen() {
                 .verticalScroll(rememberScrollState())
                 .padding(24.dp)
         ) {
-            Text("RemiHub Weather", style = MaterialTheme.typography.headlineLarge)
+            ModuleIntro("Conditions", "Weather", "Current readings and trends")
             Spacer(modifier = Modifier.height(8.dp))
             Text(lastUpdated, style = MaterialTheme.typography.labelSmall)
 
             errorMessage?.let {
                 Spacer(modifier = Modifier.height(12.dp))
-                Text(it, color = MaterialTheme.colorScheme.error)
+                StatePanel("Weather unavailable", it, isError = true)
             }
 
             Spacer(modifier = Modifier.height(20.dp))

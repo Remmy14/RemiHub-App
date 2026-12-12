@@ -2,6 +2,7 @@ package com.alex.remihub.bluejackets
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -14,6 +15,11 @@ internal val UnionBlue = Color(0xFF002654)
 internal val JacketsRed = Color(0xFFCE1126)
 internal val Ice = Color(0xFFF3F6FA)
 internal val Steel = Color(0xFF9AA9B9)
+
+// Keep this module's established type scale independent of the RemiHub shell refresh.
+private val JacketsBaseTypography = Typography(
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp)
+)
 
 private val LightJacketsColors = lightColorScheme(
     primary = UnionBlue,
@@ -49,7 +55,7 @@ private val DarkJacketsColors = darkColorScheme(
 internal fun JacketsTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = if (isSystemInDarkTheme()) DarkJacketsColors else LightJacketsColors,
-        typography = MaterialTheme.typography.copy(
+        typography = JacketsBaseTypography.copy(
             displaySmall = TextStyle(fontSize = 40.sp, lineHeight = 43.sp, fontWeight = FontWeight.Black),
             headlineMedium = TextStyle(fontSize = 27.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold),
             titleLarge = TextStyle(fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold),

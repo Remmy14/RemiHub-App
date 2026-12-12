@@ -8,16 +8,16 @@ import org.junit.Test
 
 class HomeLayoutSpecTest {
     @Test
-    fun phoneWidthsKeepExistingHomeLayoutSpec() {
+    fun phoneWidthsKeepCompactHomeLayoutSpec() {
         val spec = homeLayoutSpecFor(599.dp)
 
         assertEquals(HomeLayoutMode.Phone, spec.mode)
         assertEquals(2, spec.columns)
-        assertEquals(64.dp, spec.topSpacer)
+        assertEquals(24.dp, spec.topSpacer)
         assertEquals(96.dp, spec.logoSize)
         assertEquals(16.dp, spec.logoEndPadding)
         assertEquals(8.dp, spec.versionSpacer)
-        assertEquals(32.dp, spec.gridSpacer)
+        assertEquals(20.dp, spec.gridSpacer)
         assertEquals(8.dp, spec.gridContentPadding)
         assertEquals(16.dp, spec.gridSpacing)
         assertEquals(16.dp, spec.cardCornerRadius)

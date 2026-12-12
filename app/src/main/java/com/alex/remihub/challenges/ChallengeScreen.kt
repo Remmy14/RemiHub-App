@@ -1,4 +1,5 @@
 package com.alex.remihub.challenges
+import com.alex.remihub.ui.ModuleIntro
 
 import android.app.DatePickerDialog
 import android.net.Uri
@@ -182,10 +183,7 @@ fun ChallengeScreen(user: AuthenticatedUser, vm: ChallengeViewModel = viewModel(
     LaunchedEffect(user.id) { vm.setUser(user.id); vm.refreshList(user.role == "admin") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
-                Text("Fitness Challenges", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text("Move together. Make progress.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            ModuleIntro("Together", "Fitness Challenges", "Move together. Make progress.", Modifier.weight(1f))
             IconButton(onClick = { vm.refreshList(user.role == "admin") }) { Icon(Icons.Default.Refresh, "Refresh challenges") }
         }
         if (user.role == "admin") TextButton(onClick = { adminForm = !adminForm }) { Text(if (adminForm) "Close editor" else "Create or manage challenge") }

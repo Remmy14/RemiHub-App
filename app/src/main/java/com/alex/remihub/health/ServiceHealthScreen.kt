@@ -14,6 +14,10 @@ import com.alex.remihub.common.RetrofitClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.alex.remihub.ui.ModuleIntro
+import com.alex.remihub.ui.MetricStrip
+import com.alex.remihub.ui.StatePanel
+import com.alex.remihub.ui.displayTimestamp
 
 internal fun healthLabel(status: String): String = when (status) {
     "healthy" -> "Healthy"
@@ -61,14 +65,25 @@ fun ServiceHealthScreen() {
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Service Health", style = MaterialTheme.typography.headlineSmall)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                ModuleIntro("Infrastructure", "Service Health", "Live system status", Modifier.weight(1f))
                 OutlinedButton(onClick = { scope.launch { refresh() } }, enabled = !busy) { Text("Refresh") }
             }
             if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            snapshot?.let { Text("Overall: ${healthLabel(it.overall)} · Snapshot ${it.checkedAt}") }
-            error?.let { Text(if (snapshot == null) it else "$it Showing the last successful snapshot.",
-                color = MaterialTheme.colorScheme.error) }
+            snapshot?.let { current ->
+                Spacer(Modifier.height(12.dp))
+                MetricStrip(listOf(
+                    "Overall" to healthLabel(current.overall),
+                    "Services" to current.components.size.toString(),
+                    "Attention" to current.components.count { it.status == "unhealthy" || it.status == "degraded" }.toString()
+                ))
+                Text("Checked ${displayTimestamp(current.checkedAt)}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (snapshot == null && busy) StatePanel("Loading status", "Checking service health…")
+            error?.let { StatePanel("Status unavailable", if (snapshot == null) it else "$it Showing the last successful snapshot.",
+                isError = true, action = "Retry", onAction = { scope.launch { refresh() } }) }
         }
         snapshot?.components.orEmpty().groupBy { it.group }.forEach { (group, components) ->
             item { Text(group.replace('_', ' ').uppercase(), style = MaterialTheme.typography.titleMedium) }
@@ -82,10 +97,16 @@ private fun HealthComponentCard(component: HealthComponent) {
     var expanded by remember(component.id) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("${component.name} · ${healthLabel(component.status)}", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(component.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(healthLabel(component.status), color = if (component.status == "unhealthy")
+                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge)
+            }
             Text(component.message)
-            Text("${component.kind.replace('_', ' ')} · ${if (component.required) "Required" else "Optional"}")
-            Text("Checked ${component.checkedAt}", style = MaterialTheme.typography.bodySmall)
+            Text("${component.kind.replace('_', ' ')} · ${if (component.required) "Required" else "Optional"}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Checked ${displayTimestamp(component.checkedAt)}", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide details" else "Details") }
             if (expanded) {
                 HealthDetail("Unit", component.unit)

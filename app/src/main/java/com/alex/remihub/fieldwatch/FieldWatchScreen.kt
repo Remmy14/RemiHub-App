@@ -11,6 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import com.alex.remihub.ui.ModuleIntro
+import com.alex.remihub.ui.StatePanel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,16 +41,14 @@ fun FieldWatchScreen(viewModel: FieldWatchViewModel = viewModel()) {
             .fillMaxSize()
             .padding(16.dp)) {
 
-            if (isLoading) {
-                CircularProgressIndicator()
+            ModuleIntro("Field conditions", "Field Watcher", "Game day watches")
+            Spacer(modifier = Modifier.height(12.dp))
+            if (isLoading) StatePanel("Loading watches", "Checking field conditions…")
+            error?.let { StatePanel("Watches unavailable", it, isError = true) }
+            if (!isLoading && error == null && watches.isEmpty()) {
+                StatePanel("No active watches", "Add a field and date to start watching.",
+                    action = "Add watch", onAction = { showAddDialog = true })
             }
-
-            error?.let {
-                Text(text = it, color = MaterialTheme.colorScheme.error)
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-            Text("LSO Field Watcher", style = MaterialTheme.typography.headlineMedium)
 
             Spacer(modifier = Modifier.height(12.dp))
             Text(
@@ -70,8 +72,8 @@ fun FieldWatchScreen(viewModel: FieldWatchViewModel = viewModel()) {
                         ) {
                             Column {
                                 Text(text = watch.field_name, style = MaterialTheme.typography.titleMedium)
-                                Text(text = "Date: ${watch.target_date}")
-                                val parsedDate = LocalDate.parse(watch.target_date)
+                                val parsedDate = runCatching { LocalDate.parse(watch.target_date) }.getOrNull()
+                                Text(text = "Game day: ${parsedDate?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) ?: watch.target_date}")
                                 if (parsedDate == LocalDate.now() && watch.last_known_status != null) {
                                     Text("Status: ${watch.last_known_status}", style = MaterialTheme.typography.bodyMedium)
                                 }

@@ -1,4 +1,5 @@
 package com.alex.remihub.autologin
+import com.alex.remihub.ui.ModuleIntro
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,10 +90,7 @@ fun AutoLoginScreen(viewModel: AutoLoginViewModel = viewModel()) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                text = "Authenticate streaming apps from your phone.",
-                style = MaterialTheme.typography.bodyLarge
-            )
+            ModuleIntro("Living room", "Connect your TV", "Authenticate streaming apps from your phone.")
 
             Text(
                 text = "Enter the TV code exactly as shown on screen, then submit the request.",

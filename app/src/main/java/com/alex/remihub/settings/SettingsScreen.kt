@@ -1,4 +1,5 @@
 package com.alex.remihub.settings
+import com.alex.remihub.ui.ModuleIntro
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -59,10 +60,7 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(24.dp)
     ) {
-        Text(
-            text = "Settings",
-            style = MaterialTheme.typography.headlineLarge
-        )
+        ModuleIntro("RemiHub", "Settings", "Account, modules and app preferences")
 
         Spacer(modifier = Modifier.height(24.dp))
 

@@ -1,4 +1,5 @@
 package com.alex.remihub.autographs
+import com.alex.remihub.ui.ModuleIntro
 
 import android.content.Context
 import android.net.Uri
@@ -313,7 +314,7 @@ fun AddAutographScreen(initialHelmetId: String? = null, onHelmetSelected: (Strin
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Indy 500 Autographs", style = MaterialTheme.typography.headlineMedium)
+        ModuleIntro("The collection", "Indy 500 Autographs", "Helmets and driver signatures")
         when (page) {
             "photo" -> {
                 TextButton(onClick = { page = photoReturnPage }) { Text("← Back") }

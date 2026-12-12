@@ -12,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +65,8 @@ import com.alex.remihub.vehicles.VehiclesScreen
 import com.alex.remihub.weightlifting.WeightliftingScreen
 import com.alex.remihub.mead.MeadScreen
 import com.alex.remihub.bluejackets.BlueJacketsScreen
+import com.alex.remihub.ui.theme.ModuleTheme
+import com.alex.remihub.ui.StatePanel
 
 // App Update
 import android.content.Context
@@ -101,11 +102,11 @@ internal val HomeTabletBreakpoint = 600.dp
 internal val HomePhoneLayoutSpec = HomeLayoutSpec(
     mode = HomeLayoutMode.Phone,
     columns = 2,
-    topSpacer = 64.dp,
+    topSpacer = 24.dp,
     logoSize = 96.dp,
     logoEndPadding = 16.dp,
     versionSpacer = 8.dp,
-    gridSpacer = 32.dp,
+    gridSpacer = 20.dp,
     gridContentPadding = 8.dp,
     gridSpacing = 16.dp,
     cardCornerRadius = 16.dp,
@@ -234,7 +235,9 @@ fun RemiHubApp(
         content: @Composable (NavBackStackEntry) -> Unit
     ) {
         composable(route = route, arguments = arguments) { entry ->
-            if (canAccessRoute(currentUser.value, route, currentAccessReady.value)) content(entry)
+            if (canAccessRoute(currentUser.value, route, currentAccessReady.value)) {
+                ModuleTheme(route) { content(entry) }
+            }
             else AccessDeniedScreen { navController.navigate(Screen.Main.route) { popUpTo(Screen.Main.route) } }
         }
     }
@@ -508,19 +511,18 @@ fun RemiHubApp(
 
 @Composable
 private fun AccessDeniedScreen(onHome: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Module access unavailable", style = MaterialTheme.typography.headlineMedium)
-        Text("This account cannot open this module with its current permissions.")
-        Button(onClick = onHome) { Text("Return home") }
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        StatePanel("Module access unavailable",
+            "This account cannot open this module with its current permissions.",
+            action = "Return home", onAction = onHome)
     }
 }
 
 @Composable
 private fun AccessRefreshNotice(onRetry: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Private module access is unavailable. Race Day and local settings remain available.")
-        OutlinedButton(onClick = onRetry) { Text("Retry permissions") }
-    }
+    StatePanel("Permissions unavailable",
+        "Private modules are temporarily unavailable. Race Day and local settings remain available.",
+        isError = true, action = "Retry permissions", onAction = onRetry)
 }
 
 @Composable
@@ -718,46 +720,43 @@ private fun HomeModuleCard(
     module: ModuleTile,
     layoutSpec: HomeLayoutSpec
 ) {
-    Box(
+    Column(
         modifier = Modifier
-            .aspectRatio(1f)
+            .fillMaxWidth()
             .clip(RoundedCornerShape(layoutSpec.cardCornerRadius))
-            .background(Color.White)
+            .background(MaterialTheme.colorScheme.surface)
             .clickable { module.onClick() }
     ) {
-        if (layoutSpec.imageMaxSize == null) {
-            Image(
-                painter = painterResource(id = module.imageRes),
-                contentDescription = module.title,
-                contentScale = layoutSpec.imageContentScale,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            BoxWithConstraints(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                val imageSize = minOf(layoutSpec.imageMaxSize, maxWidth - 40.dp)
-
+        Box(Modifier.fillMaxWidth().aspectRatio(1.3f), contentAlignment = Alignment.Center) {
+            if (layoutSpec.imageMaxSize == null) {
                 Image(
                     painter = painterResource(id = module.imageRes),
-                    contentDescription = module.title,
+                    contentDescription = null,
                     contentScale = layoutSpec.imageContentScale,
-                    modifier = Modifier.size(imageSize)
+                    modifier = Modifier.fillMaxSize()
                 )
+            } else {
+                BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    val imageSize = minOf(layoutSpec.imageMaxSize, maxWidth - 40.dp)
+                    Image(
+                        painter = painterResource(id = module.imageRes),
+                        contentDescription = null,
+                        contentScale = layoutSpec.imageContentScale,
+                        modifier = Modifier.size(imageSize)
+                    )
+                }
             }
         }
-
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Color(0x99000000))
-                .padding(8.dp)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
         ) {
             Text(
                 text = module.title,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()

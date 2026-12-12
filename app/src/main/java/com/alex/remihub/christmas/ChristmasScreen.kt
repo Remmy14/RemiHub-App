@@ -47,6 +47,9 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.gson.JsonObject
 import com.alex.remihub.settings.EnrolledUser
+import com.alex.remihub.ui.ModuleIntro
+import com.alex.remihub.ui.MetricStrip
+import com.alex.remihub.ui.StatePanel
 
 private data class Editor(val kind: String, val recipient: ChristmasRecipient? = null,
                           val section: ChristmasSection? = null, val gift: ChristmasGift? = null,
@@ -86,13 +89,17 @@ fun ChristmasScreen(userId: String, isAdmin: Boolean, sharedLink: String?, share
     }
 
     Scaffold(topBar = {
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("‹ Back") }
-            Text("Christmas Planner", style = MaterialTheme.typography.titleLarge)
+            Text("Christmas Planner", style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f))
             TextButton(onClick = { vm.loadYears() }, enabled = !state.busy) { Text("Refresh") }
         }
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { ModuleIntro("The season", "Plan the giving", "Gifts and budgets",
+                Modifier.padding(horizontal = 16.dp)) }
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Choice("Year", state.years.map { it.year.toString() }, state.year?.toString() ?: "", enabled = state.years.isNotEmpty() && !state.busy) {
@@ -102,11 +109,14 @@ fun ChristmasScreen(userId: String, isAdmin: Boolean, sharedLink: String?, share
                 }
             }
             if (state.error != null) item {
-                Text(state.error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+                StatePanel("Planner unavailable", state.error!!, Modifier.padding(horizontal = 16.dp),
+                    isError = true, action = "Retry", onAction = { vm.loadYears() })
             }
-            if (state.loading) item { CircularProgressIndicator(Modifier.padding(16.dp)) }
+            if (state.loading) item { StatePanel("Loading the season", "Gathering gifts and budgets…",
+                Modifier.padding(horizontal = 16.dp)) }
             if (state.year == null && !state.loading) item {
-                Text("Create a Christmas year to begin.", Modifier.padding(16.dp))
+                StatePanel("Start a season", "Create a Christmas year to begin planning.", Modifier.padding(horizontal = 16.dp),
+                    action = "New year", onAction = { newYear = true })
             }
             if (state.year != null) {
                 item {
@@ -238,12 +248,14 @@ fun ChristmasScreen(userId: String, isAdmin: Boolean, sharedLink: String?, share
 
 @Composable private fun SummaryCard(title: String, summary: ChristmasSummary, onClick: (() -> Unit)? = null) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Budget ${money(summary.budget)} · Spent ${money(summary.actualSpending)}")
-            Text("Projected ${money(summary.projectedSpending)} · Remaining ${money(summary.remainingProjected)}")
+            MetricStrip(listOf("Budget" to money(summary.budget), "Spent" to money(summary.actualSpending),
+                "Remaining" to money(summary.remainingProjected)))
+            Text("Projected ${money(summary.projectedSpending)}", style = MaterialTheme.typography.bodyMedium)
             if (summary.overBudgetProjected) Text("Over projected budget", color = MaterialTheme.colorScheme.error)
-            Text("${summary.giftCount} gifts · ${summary.unpricedGiftCount} unpriced · ${summary.missingActualCount} without actual cost")
+            Text("${summary.giftCount} gifts · ${summary.unpricedGiftCount} unpriced · ${summary.missingActualCount} without actual cost",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

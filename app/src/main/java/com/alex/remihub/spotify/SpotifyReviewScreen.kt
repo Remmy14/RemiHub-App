@@ -1,4 +1,5 @@
 package com.alex.remihub.spotify
+import com.alex.remihub.ui.ModuleIntro
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -233,11 +234,7 @@ fun SpotifyReviewScreen() {
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp)
         ) {
-            Text(
-                text = "Spotify Review",
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold
-            )
+            ModuleIntro("Listening room", "Spotify Review", "Now playing and recent listening")
 
             Spacer(modifier = Modifier.height(16.dp))
 

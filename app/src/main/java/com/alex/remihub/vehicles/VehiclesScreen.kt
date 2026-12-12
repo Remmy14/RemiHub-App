@@ -1,6 +1,7 @@
 package com.alex.remihub.vehicles
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.math.BigDecimal
+import com.alex.remihub.ui.ModuleIntro
+import com.alex.remihub.ui.MetricStrip
 
 @Composable
 fun VehiclesScreen(
@@ -198,12 +201,7 @@ private fun VehiclesContent(
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Vehicles",
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
+            ModuleIntro("Garage", "Vehicles", "Fuel, mileage and maintenance", Modifier.weight(1f))
             IconButton(onClick = onRefresh, enabled = !state.isRefreshing) {
                 Icon(Icons.Default.Refresh, contentDescription = "Refresh Vehicles")
             }
@@ -425,7 +423,8 @@ private fun VehiclesTabs(
     selected: VehiclesTab,
     onTabSelected: (VehiclesTab) -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(
             VehiclesTab.Dashboard to "Dashboard",
             VehiclesTab.Fuel to "Fuel",
@@ -444,6 +443,11 @@ private fun DashboardTab(summary: VehicleSummary?) {
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MetricStrip(listOf(
+            "Odometer" to VehiclesPresentation.formatMiles(summary.currentOdometer?.odometerMiles),
+            "Fuel economy" to (summary.fuel.lifetimeCalculableMpg?.let(VehiclesPresentation::formatMpg) ?: "—"),
+            "Fuel spent" to VehiclesPresentation.formatMoney(summary.fuel.totalFuelSpend)
+        ))
         SummaryCard(title = "Vehicle", icon = { Icon(Icons.Default.DirectionsCar, contentDescription = null) }) {
             Text(VehiclesPresentation.vehicleSummary(summary.vehicle), style = MaterialTheme.typography.titleMedium)
             Text("Fuel type: ${summary.vehicle.fuelType.ifBlank { "-" }}")

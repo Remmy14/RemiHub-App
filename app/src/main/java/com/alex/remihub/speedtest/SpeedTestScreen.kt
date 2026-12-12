@@ -1,4 +1,5 @@
 package com.alex.remihub.speedtest
+import com.alex.remihub.ui.ModuleIntro
 
 import android.graphics.Paint
 import android.util.Log
@@ -112,7 +113,7 @@ fun SpeedTestScreen() {
                 .verticalScroll(scrollState)
                 .padding(24.dp)
         ) {
-            Text("RemiHub Speed Test", style = MaterialTheme.typography.headlineLarge)
+            ModuleIntro("Network", "Speed Test", "Connection speed over time")
             Spacer(modifier = Modifier.height(22.dp))
             Text(lastUpdated, style = MaterialTheme.typography.labelSmall)
             Spacer(modifier = Modifier.height(24.dp))

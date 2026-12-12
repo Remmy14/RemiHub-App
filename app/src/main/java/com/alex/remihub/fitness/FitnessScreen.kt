@@ -1,4 +1,5 @@
 package com.alex.remihub.fitness
+import com.alex.remihub.ui.ModuleIntro
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -107,21 +108,12 @@ fun FitnessScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .padding(16.dp)
         ) {
-            Text(
-                text = "Fitness",
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = when (state.selectedActivityTab) {
+            ModuleIntro("Training", "Fitness", when (state.selectedActivityTab) {
                     FitnessActivityTab.Today -> "What am I supposed to do today?"
                     FitnessActivityTab.Weightlifting -> "Strength training"
                     FitnessActivityTab.Running -> "Running schedule and history"
                     FitnessActivityTab.Weight -> "Weight tracking"
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f)
-            )
+                })
 
             Spacer(modifier = Modifier.height(12.dp))
 

@@ -36,6 +36,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import com.alex.remihub.ui.ModuleIntro
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
@@ -107,19 +108,7 @@ fun FinanceScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .padding(20.dp)
         ) {
-            Text(
-                text = "Finance",
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = "Monthly net worth snapshot",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-            )
+            ModuleIntro("Your money", "Finance", "Monthly net worth snapshot")
 
             Spacer(modifier = Modifier.height(20.dp))
 

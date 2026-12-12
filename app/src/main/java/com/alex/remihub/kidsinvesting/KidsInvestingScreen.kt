@@ -1,4 +1,5 @@
 package com.alex.remihub.kidsinvesting
+import com.alex.remihub.ui.ModuleIntro
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -97,19 +98,8 @@ fun KidsInvestingScreen() {
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp)
         ) {
-            Text(
-                text = "Kids Investing",
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Track Trump Account purchases, performance, and long-term growth.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-            )
+            ModuleIntro("Future funds", "Kids Investing",
+                "Track purchases, performance, and long-term growth.")
 
             Spacer(modifier = Modifier.height(16.dp))
 

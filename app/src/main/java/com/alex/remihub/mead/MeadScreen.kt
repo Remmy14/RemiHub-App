@@ -1,4 +1,5 @@
 package com.alex.remihub.mead
+import com.alex.remihub.ui.ModuleIntro
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -209,7 +210,7 @@ private fun MeadBatchList(
     onAddBatch: () -> Unit,
     onOpenBatch: (String) -> Unit
 ) {
-    Text("Mead", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+    ModuleIntro("Cellar", "Mead", "Batches, recipes and next steps")
     Spacer(modifier = Modifier.height(12.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),

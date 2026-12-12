@@ -1,4 +1,5 @@
 package com.alex.remihub.poolmonitor
+import com.alex.remihub.ui.ModuleIntro
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -168,7 +169,7 @@ fun SwimmingPoolScreen() {
                         }
                     }
             ) {
-                Text("RemiHub Pool Monitor", style = MaterialTheme.typography.headlineLarge)
+                ModuleIntro("Backyard", "Pool Monitor", "Water conditions and trends")
                 Spacer(modifier = Modifier.height(12.dp))
                 when (summerMode) {
                     false -> Card(

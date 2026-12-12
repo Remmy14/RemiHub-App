@@ -46,6 +46,9 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.alex.remihub.ui.ModuleIntro
+import com.alex.remihub.ui.MetricStrip
+import com.alex.remihub.ui.StatePanel
 
 private val service get() = RetrofitClient.plexServerService
 private val hiddenText = Regex("(?i)\\b(?:https?|ftp)://\\S+|magnet:\\?\\S+|\\b(?:password|token|secret|apikey|api_key)\\s*[:=]\\s*\\S+")
@@ -144,17 +147,22 @@ fun PlexMonitorScreen() {
     ) {
         item {
             Spacer(Modifier.height(12.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Plex Monitor", style = MaterialTheme.typography.headlineMedium)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                ModuleIntro("Media library", "Plex Monitor", "Downloads and processing", Modifier.weight(1f))
                 OutlinedButton(onClick = { refresh++ }) { Text("Refresh") }
             }
-            Text("Submission-based download tracking", style = MaterialTheme.typography.bodySmall)
-            Text("Last refreshed: ${date(lastUpdated)}", style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(12.dp))
+            MetricStrip(listOf("Downloading" to downloads.size.toString(),
+                "Processing" to processing.size.toString(), "Attention" to needsAttention.size.toString()))
+            Text("Updated ${date(lastUpdated)}", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (error != null) item {
-            Text("${error} Previously loaded information may be stale.", color = MaterialTheme.colorScheme.error)
+            StatePanel("Monitor unavailable", "${error} Previously loaded information may be stale.",
+                isError = true, action = "Retry", onAction = { refresh++ })
         }
-        if (lastUpdated == null && error == null) item { EmptyMessage("Loading monitor…") }
+        if (lastUpdated == null && error == null) item { StatePanel("Loading monitor", "Checking downloads and processing…") }
         item { SubmissionForm(available = lastUpdated != null && error == null, onSubmitted = { refresh++ }) }
         item { SectionTitle("Active downloads", downloads.size) }
         if (visibleActive != null && downloads.isEmpty()) item { EmptyMessage("No active downloads on this page.") }

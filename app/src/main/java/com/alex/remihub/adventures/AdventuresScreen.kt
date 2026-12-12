@@ -32,6 +32,8 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.delay
+import com.alex.remihub.ui.ModuleIntro
+import com.alex.remihub.ui.MetricStrip
 
 private val sectionNames = listOf("Dashboard", "Calendar", "My Trips", "Campgrounds")
 private val tripKinds = listOf("upcoming", "active", "historical", "undated", "cancelled", "all")
@@ -230,6 +232,7 @@ private fun DashboardScreen(state: AdventuresUiState, model: AdventuresViewModel
     val data = state.dashboard
     val year = dashboardYear(state.selectedDashboardYear)
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { ModuleIntro("Outdoors", "Your adventures", "Trips, nights and places") }
         item { Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { model.setDashboardYear(year - 1) }, enabled = year > 1) { Text("‹") }
             Text("$year camping", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -270,8 +273,14 @@ private fun DashboardScreen(state: AdventuresUiState, model: AdventuresViewModel
             }
             item {
                 val s = data.summary
-                Text("${s.totalPlanned} planned  ·  ${s.upcoming} upcoming  ·  ${s.completed} completed\n" +
-                    "${s.plannedNights} planned nights  ·  ${s.completedNights} completed nights  ·  ${s.distinctVisitedCampgrounds} campgrounds visited")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetricStrip(listOf("Upcoming" to s.upcoming.toString(),
+                        "Planned nights" to s.plannedNights.toString(),
+                        "Places visited" to s.distinctVisitedCampgrounds.toString()))
+                    Text("${s.totalPlanned} planned · ${s.completed} completed · ${s.completedNights} nights enjoyed",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             if (data.active.isNotEmpty()) { item { Text("In progress", style = MaterialTheme.typography.titleLarge) }; items(data.active, key = { "active${it.id}" }) { trip -> TripCard(trip, model, state.summaryStays[trip.id]) { model.showTrip(trip.id) } } }
             item { Text("Coming up", style = MaterialTheme.typography.titleLarge) }

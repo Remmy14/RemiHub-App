@@ -59,6 +59,7 @@ import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
+import com.alex.remihub.ui.ModuleIntro
 
 @Composable
 fun AgentScreen(
@@ -163,18 +164,8 @@ private fun AgentCardListScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Agent",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Plan, review, and deploy RemiHub work",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-                )
-            }
+            ModuleIntro("Operations", "Agent", "Plan, review, and deploy RemiHub work",
+                Modifier.weight(1f))
 
             Button(onClick = { showCreateDialog = true }) {
                 Text("New Card")

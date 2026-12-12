@@ -1,4 +1,5 @@
 package com.alex.remihub.weightlifting
+import com.alex.remihub.ui.ModuleIntro
 
 import android.app.Activity
 import android.content.Context
@@ -131,11 +132,7 @@ fun WeightliftingScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .padding(16.dp)
         ) {
-            Text(
-                text = "Weightlifting",
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold
-            )
+            ModuleIntro("Strength", "Weightlifting", "Plan, log and review each session")
 
             Box(modifier = Modifier.weight(1f)) {
                 WeightliftingContent(

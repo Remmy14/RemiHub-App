@@ -60,6 +60,9 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.alex.remihub.ui.MetricStrip
+import com.alex.remihub.ui.StatePanel
+import com.alex.remihub.ui.displayCount
 
 private data class RhStorageTotals(
     val pools: Int,
@@ -179,7 +182,8 @@ fun RhStorageStatusScreen(isAdmin: Boolean = false) {
             )
 
             errorMessage?.let {
-                ErrorCard(message = it)
+                StatePanel("Storage status unavailable", it, isError = true, action = "Retry",
+                    onAction = { coroutineScope.launch { fetchStatus(showRefreshSpinner = true) } })
             }
 
             SummaryCards(
@@ -190,10 +194,7 @@ fun RhStorageStatusScreen(isAdmin: Boolean = false) {
             WorkerManagement(isAdmin = isAdmin)
 
             if (status == null && errorMessage == null) {
-                Text(
-                    text = "Loading RH-Storage status...",
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                StatePanel("Loading storage", "Checking pools, drift and repair jobs…")
             }
 
             visiblePools.forEach { pool ->
@@ -325,56 +326,11 @@ private fun SummaryCards(
     service: ServiceStatus?,
     totals: RhStorageTotals
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ServiceStatusCard(
-                service = service,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 108.dp)
-            )
-            StatCard(
-                label = "Pools",
-                value = totals.pools.toString(),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 108.dp)
-            )
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard(
-                label = "Total drift",
-                value = totals.drift.toString(),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 108.dp)
-            )
-            StatCard(
-                label = "Queued jobs",
-                value = totals.queued.toString(),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 108.dp)
-            )
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard(
-                label = "Running jobs",
-                value = totals.running.toString(),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 108.dp)
-            )
-            StatCard(
-                label = "Failed jobs",
-                value = totals.failed.toString(),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 108.dp)
-            )
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ServiceStatusCard(service = service, modifier = Modifier.fillMaxWidth())
+        MetricStrip(listOf("Pools" to displayCount(totals.pools), "Drift" to displayCount(totals.drift),
+            "Queued" to displayCount(totals.queued)))
+        MetricStrip(listOf("Running" to displayCount(totals.running), "Failed" to displayCount(totals.failed)))
     }
 }
 
