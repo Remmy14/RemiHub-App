@@ -30,6 +30,14 @@ class PlexMonitorTest {
         assertEquals("https://example.test/one\nhttps://example.test/two", service.requests.single().urls)
         assertEquals("Concert", service.requests.single().name)
         assertEquals("Concerts", service.requests.single().library)
+        assertFalse(Gson().toJson(service.requests.single()).contains("archive_password"))
+    }
+
+    @Test fun optionalArchivePasswordIsSentOnlyWhenProvided() = runBlocking {
+        val service = RecordingService()
+        submitPlexDownload(service, "link", "Title", "Movies", "private phrase")
+        assertEquals("private phrase", service.requests.single().archive_password)
+        assertTrue(Gson().toJson(service.requests.single()).contains("\"archive_password\":\"private phrase\""))
     }
 
     @Test fun invalidValuesNeverReachTheService() = runBlocking {
@@ -64,12 +72,37 @@ class PlexMonitorTest {
         assertEquals("Completed", plexStatusLabel("completed"))
     }
 
+    @Test fun processingPhaseOverridesLiveStatusAndRoutesErrorsToAttention() {
+        val active = listOf(
+            submission("processing", "downloading").copy(processing = PlexProcessing("processing", "Movie.mkv", null, null, false)),
+            submission("stale", "downloading").copy(processing = PlexProcessing("finalizing", null, null, null, true)),
+            submission("error", "downloading").copy(processing = PlexProcessing("error", "Bad.mkv", "failed", null, false))
+        )
+        val (downloads, queue, attention) = classifyActive(active)
+        assertTrue(downloads.isEmpty())
+        assertEquals(listOf("processing", "stale"), queue.map { it.id })
+        assertEquals(listOf("error"), attention.map { it.id })
+        assertEquals("Processing media", plexStatusLabel(displayState(active[0])))
+        assertEquals("Processing status unconfirmed", plexStatusLabel(displayState(active[1])))
+        assertEquals("Processing error", plexStatusLabel(displayState(active[2])))
+        assertEquals("completed", displayState(active[2].copy(completed_at = "2026-01-01T01:00:00Z")))
+    }
+
+    @Test fun completedWindowRejectsUnknownStoredValue() {
+        assertEquals("12", completedWindowOrDefault(null))
+        assertEquals("12", completedWindowOrDefault("invalid"))
+        assertEquals("none", completedWindowOrDefault("none"))
+    }
+
     @Test fun v2LiveProjectionKeepsNullableProgressAndNestedPackages() {
         val json = """{
             "id":"submission-1","library":"TV","name":"Season","outcome":"succeeded",
             "job_id":"9","state":"downloading","contains_archives":true,
             "created_at":"2026-01-01T00:00:00Z","completed_at":null,"jd2_removed_at":null,
             "placed_files":1,"known_download_files":2,"expected_archive_media":3,
+            "latest_placement_at":"2026-01-01T01:00:00Z",
+            "processing":{"phase":"processing","current_file":"Episode.mkv","error":null,
+              "updated_at":"2026-01-01T01:00:00Z","stale":false},
             "live":{"available":true,"state":"downloading","progress":{
               "total_files":2,"finished_files":1,"bytes_loaded":null,"bytes_total":null,
               "percent":null,"speed_bytes_per_second":0},
@@ -86,6 +119,8 @@ class PlexMonitorTest {
         assertEquals("package-1", item.live?.packages?.single()?.id)
         assertEquals(1, item.placed_files)
         assertEquals(3, item.expected_archive_media)
+        assertEquals("Episode.mkv", item.processing?.current_file)
+        assertEquals("2026-01-01T01:00:00Z", item.latest_placement_at)
     }
 
     @Test fun serviceErrorsKeepPermissionsAndUnavailableStatesDistinct() {
