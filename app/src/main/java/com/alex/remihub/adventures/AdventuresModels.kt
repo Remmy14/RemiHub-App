@@ -140,3 +140,40 @@ data class CampgroundStayVisits(
     val visits: Page<StayVisit>, @SerializedName("overall_average") val overallAverage: Double?,
     @SerializedName("overall_recorded_count") val overallRecordedCount: Int
 )
+
+data class Ingredient(val id: String, val name: String, val category: String?)
+data class MealIngredient(
+    @SerializedName("ingredient_id") val ingredientId: String, val name: String? = null,
+    val category: String? = null, val quantity: String? = null, val unit: String? = null
+)
+data class Meal(
+    val id: String, val name: String, @SerializedName("suggested_type") val suggestedType: String?,
+    val favorite: Boolean, val notes: String?, val ingredients: List<MealIngredient>,
+    @SerializedName("recently_used_at") val recentlyUsedAt: String?
+)
+data class PlannedMeal(
+    val id: String, @SerializedName("meal_id") val mealId: String?,
+    @SerializedName("meal_date") val mealDate: String, @SerializedName("meal_type") val mealType: String,
+    val name: String, val notes: String?, val ingredients: List<MealIngredient>,
+    @SerializedName("outside_dates") val outsideDates: Boolean = false
+)
+data class MealSlot(@SerializedName("meal_type") val mealType: String, @SerializedName("eating_out") val eatingOut: Boolean,
+                    val meals: List<PlannedMeal>)
+data class MealDay(val date: String, val stays: List<String>, val arrivals: List<String>,
+                   val departures: List<String>, val slots: List<MealSlot>)
+data class MealPlan(val days: List<MealDay>, @SerializedName("outside_dates") val outsideDates: List<PlannedMeal>)
+data class MealPlanSource(val trip: Trip, val startDate: String)
+data class GroceryRequirement(
+    val quantity: String?, val unit: String?, @SerializedName("planned_meal_id") val plannedMealId: String,
+    @SerializedName("meal_name") val mealName: String
+)
+data class GroceryTotal(val quantity: String?, val unit: String?,
+                        @SerializedName("unspecified_count") val unspecifiedCount: Int)
+data class GroceryItem(
+    val id: String, @SerializedName("ingredient_id") val ingredientId: String?, val name: String,
+    val category: String?, val manual: Boolean, val quantity: String?, val unit: String?,
+    val completed: Boolean, @SerializedName("additional_needed") val additionalNeeded: Boolean,
+    val totals: List<GroceryTotal>, val requirements: List<GroceryRequirement>
+)
+data class GroceryList(val items: List<GroceryItem>, @SerializedName("completed_count") val completedCount: Int,
+                       @SerializedName("total_count") val totalCount: Int)

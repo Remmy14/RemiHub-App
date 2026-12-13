@@ -43,6 +43,12 @@ data class AdventuresUiState(
     val calendarStays: Map<String, List<CampgroundStay>> = emptyMap(),
     val activities: List<Activity> = emptyList(), val activitiesTotal: Int = 0,
     val checklist: Checklist? = null, val template: Template? = null,
+    val mealPlan: MealPlan? = null, val groceries: GroceryList? = null,
+    val meals: List<Meal> = emptyList(), val mealResultsFilter: MealLibraryFilter? = null,
+    val ingredients: List<Ingredient> = emptyList(),
+    val mealSourceTrips: List<MealPlanSource> = emptyList(), val mealsLoading: Boolean = false,
+    val ingredientsLoading: Boolean = false,
+    val mealsError: String? = null, val mealSection: Int = 0,
     val photos: List<Photo> = emptyList(), val photosTotal: Int = 0,
     val journal: Journal? = null, val memories: List<Memory> = emptyList(), val memoriesTotal: Int = 0,
     val rating: Rating? = null, val campground: Campground? = null,
@@ -70,6 +76,9 @@ internal fun AdventuresUiState.selectTrip(id: String?): AdventuresUiState = copy
     calendarStays = emptyMap(),
     activities = emptyList(), activitiesTotal = 0,
     checklist = null, photos = emptyList(), photosTotal = 0, journal = null,
+    mealPlan = null, groceries = null, meals = emptyList(), mealResultsFilter = null, ingredients = emptyList(),
+    mealSourceTrips = emptyList(), mealsLoading = false, ingredientsLoading = false,
+    mealsError = null, mealSection = 0,
     memories = emptyList(), memoriesTotal = 0, rating = null, campground = null, tripCampground = null,
     visits = null, error = null, photoError = null, notice = null,
     loading = false, loadingMore = false, uploadProgress = null
@@ -122,6 +131,25 @@ internal suspend fun confirmedAccessFailure(
     } catch (_: Exception) { null }
 }
 
+/** Only the latest picker request may publish a result. */
+internal class LatestPickerSearch<T> {
+    private var latest = 0L
+    fun begin(): Long = ++latest
+    fun invalidate() { latest++ }
+    fun isLatest(request: Long): Boolean = request == latest
+    fun deliver(request: Long, results: List<T>, onResult: (List<T>) -> Unit) {
+        if (isLatest(request)) onResult(results)
+    }
+}
+
+data class MealLibraryFilter(val query: String, val favoritesOnly: Boolean, val type: String?)
+
+internal fun AdventuresUiState.visibleLibraryMeals(filter: MealLibraryFilter): List<Meal> =
+    if (mealResultsFilter == filter) meals else emptyList()
+
+internal fun AdventuresUiState.invalidateLibraryMeals(): AdventuresUiState =
+    copy(mealResultsFilter = null, mealsLoading = true, mealsError = null)
+
 class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRepository()) : ViewModel() {
     private val state = MutableStateFlow(AdventuresUiState())
     val ui = state.asStateFlow()
@@ -138,6 +166,13 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     private var summaryGeneration = 0L
     private var choicesGeneration = 0L
     private var userGeneration = 0L
+    private var mealReadGeneration = 0L
+    private var mealSearchGeneration = 0L
+    private val ingredientSearch = LatestPickerSearch<Ingredient>()
+    private val pickerMealSearch = LatestPickerSearch<Meal>()
+    private var mealQuery = ""
+    private var mealFavoriteOnly = false
+    private var mealTypeFilter: String? = null
     private val summaryLoading = mutableMapOf<String, Long>()
     private val verifyingTrips = mutableSetOf<String>()
     private val deferredOutcomes = mutableMapOf<String, Pair<String, Boolean>>()
@@ -178,6 +213,10 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     }
 
     private fun invalidateAllReads() {
+        mealReadGeneration++
+        mealSearchGeneration++
+        ingredientSearch.invalidate()
+        pickerMealSearch.invalidate()
         contextGeneration++
         dashboardGeneration++
         calendarGeneration++
@@ -248,6 +287,154 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     }
     fun closeTrip() { contextGeneration++; state.update { it.selectTrip(null).copy(loadingMore = false) }; refresh(); showDeferredOutcome() }
     fun setTripTab(tab: Int) { state.update { it.copy(detailTab = tab) }; refreshTripTab() }
+
+    fun setMealSection(section: Int) {
+        mealSearchGeneration++
+        state.update { it.copy(mealSection = section, mealResultsFilter = null,
+            mealsLoading = false, ingredientsLoading = false) }
+        refreshMeals()
+    }
+
+    fun refreshMeals(query: String = "", favorite: Boolean = false, type: String? = null) {
+        val id = state.value.detailId ?: return
+        val section = state.value.mealSection
+        val generation = ++mealReadGeneration
+        val context = contextGeneration
+        viewModelScope.launch {
+            if (context != contextGeneration || id != state.value.detailId) return@launch
+            state.update { if (section == 2) it.copy(ingredientsLoading = true, mealsError = null)
+                else it.copy(mealsLoading = true, ingredientsLoading = false, mealsError = null) }
+            try {
+                when (section) {
+                    0 -> {
+                        val plan = repo.mealPlan(id)
+                        if (generation == mealReadGeneration && context == contextGeneration)
+                            state.update { it.copy(mealPlan = plan) }
+                        if (state.value.canEditTrip()) {
+                            val sources = repo.mealPlanSources(id)
+                            if (generation == mealReadGeneration && context == contextGeneration)
+                                state.update { it.copy(mealSourceTrips = sources) }
+                        }
+                    }
+                    1 -> {
+                        val groceries = repo.groceries(id)
+                        if (generation == mealReadGeneration && context == contextGeneration)
+                            state.update { it.copy(groceries = groceries) }
+                    }
+                    2 -> {
+                        mealQuery = query
+                        mealFavoriteOnly = favorite
+                        mealTypeFilter = type
+                        searchMeals(query, favorite, type)
+                        val ingredients = repo.ingredients()
+                        if (generation == mealReadGeneration && context == contextGeneration)
+                            state.update { it.copy(ingredients = ingredients) }
+                    }
+                }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) {
+                if (generation == mealReadGeneration && context == contextGeneration && !handleDenied(error, id))
+                    state.update { it.copy(mealsError = repo.message(error)) }
+            } finally {
+                if (generation == mealReadGeneration && context == contextGeneration)
+                    state.update { if (section == 2) it.copy(ingredientsLoading = false) else it.copy(mealsLoading = false) }
+            }
+        }
+    }
+
+    fun searchMeals(query: String = "", favorite: Boolean = false, type: String? = null) {
+        val id = state.value.detailId ?: return
+        val generation = ++mealSearchGeneration
+        val context = contextGeneration
+        val filter = MealLibraryFilter(query.trim(), favorite, type)
+        if (state.value.mealSection == 2) {
+            mealQuery = filter.query; mealFavoriteOnly = favorite; mealTypeFilter = type
+        }
+        state.update { it.invalidateLibraryMeals() }
+        viewModelScope.launch {
+            try {
+                val meals = repo.meals(filter.query, favorite, type)
+                if (generation == mealSearchGeneration && context == contextGeneration && id == state.value.detailId)
+                    state.update { it.copy(meals = meals, mealResultsFilter = filter) }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) {
+                if (generation == mealSearchGeneration && context == contextGeneration && !handleDenied(error, id))
+                    state.update { it.copy(mealsError = repo.message(error)) }
+            } finally {
+                if (generation == mealSearchGeneration && context == contextGeneration)
+                    state.update { it.copy(mealsLoading = false) }
+            }
+        }
+    }
+
+    fun invalidateLibraryMealSearch() {
+        mealSearchGeneration++
+        state.update { it.invalidateLibraryMeals() }
+    }
+
+    fun hasCurrentLibraryResults(filter: MealLibraryFilter): Boolean =
+        state.value.mealSection == 2 && state.value.mealResultsFilter == filter
+
+    fun invalidatePickerMealSearch() = pickerMealSearch.invalidate()
+
+    fun searchPickerMeals(query: String, onResult: (List<Meal>?, String?) -> Unit) {
+        val id = state.value.detailId ?: return
+        val context = contextGeneration
+        val request = pickerMealSearch.begin()
+        viewModelScope.launch {
+            try {
+                val result = repo.meals(query)
+                if (context == contextGeneration && id == state.value.detailId)
+                    pickerMealSearch.deliver(request, result) { onResult(it, null) }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) {
+                if (pickerMealSearch.isLatest(request) && context == contextGeneration &&
+                    id == state.value.detailId && !handleDenied(error, id))
+                    onResult(null, repo.message(error))
+            }
+        }
+    }
+
+    fun invalidateIngredientSearch() = ingredientSearch.invalidate()
+
+    fun searchIngredients(query: String, onResult: (List<Ingredient>) -> Unit) {
+        val id = state.value.detailId ?: return
+        val context = contextGeneration
+        val request = ingredientSearch.begin()
+        viewModelScope.launch {
+            try {
+                val result = repo.ingredients(query)
+                if (context == contextGeneration && id == state.value.detailId)
+                    ingredientSearch.deliver(request, result, onResult)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) {
+                if (ingredientSearch.isLatest(request) && context == contextGeneration && !handleDenied(error, id))
+                    state.update { it.copy(mealsError = repo.message(error)) }
+            }
+        }
+    }
+
+    fun mealAction(message: String = "Saved", onSuccess: () -> Unit = {}, action: suspend AdventuresRepository.() -> Unit) {
+        val id = state.value.detailId ?: return
+        if (!state.value.canEditTrip() || state.value.busy) return
+        val context = contextGeneration
+        val session = userGeneration
+        viewModelScope.launch {
+            state.update { it.copy(busy = true, mealsError = null) }
+            try {
+                repo.action()
+                if (session == userGeneration && context == contextGeneration && id == state.value.detailId) {
+                    onSuccess()
+                    state.update { it.copy(notice = message) }
+                    refreshMeals(mealQuery, mealFavoriteOnly, mealTypeFilter)
+                }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) {
+                if (session == userGeneration && context == contextGeneration && !handleDenied(error, id))
+                    state.update { it.copy(mealsError = repo.message(error)) }
+            } finally { if (session == userGeneration) state.update { it.copy(busy = false) } }
+        }
+    }
     fun showCampground(id: String) {
         contextGeneration++
         campgroundsGeneration++
@@ -434,6 +621,7 @@ class AdventuresViewModel(private val repo: AdventuresRepository = AdventuresRep
     fun refreshTripTab() {
         val id = state.value.detailId ?: return
         when (state.value.detailTab) {
+            5 -> refreshMeals()
             1 -> loadTrip(id, TripRead.ACTIVITIES) { token ->
                 val page = repo.activities(id)
                 updateTripRead(token) { it.copy(activities = page.items, activitiesTotal = page.total) }

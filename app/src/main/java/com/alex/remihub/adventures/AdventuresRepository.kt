@@ -75,6 +75,46 @@ fun monthGrid(month: YearMonth): List<LocalDate?> {
 }
 
 class AdventuresRepository(private val api: AdventuresService = RetrofitClient.adventuresService) {
+    suspend fun ingredients(query: String = "") = api.ingredients(query).data
+    suspend fun createIngredient(body: JsonObject) = api.createIngredient(body).data
+    suspend fun editIngredient(id: String, body: JsonObject) = api.editIngredient(id, body).data
+    suspend fun deleteIngredient(id: String) = api.deleteIngredient(id)
+    suspend fun meals(query: String = "", favorite: Boolean = false, type: String? = null) = api.meals(query, favorite, type).data
+    suspend fun createMeal(body: JsonObject) = api.createMeal(body).data
+    suspend fun editMeal(id: String, body: JsonObject) = api.editMeal(id, body).data
+    suspend fun deleteMeal(id: String) = api.deleteMeal(id)
+    suspend fun mealPlan(trip: String) = api.mealPlan(trip).data
+    suspend fun copyMealPlan(trip: String, source: String) = api.copyMealPlan(trip, patch("source_trip_id" to source)).data
+    suspend fun setMealSlot(trip: String, date: String, type: String, eatingOut: Boolean) =
+        api.setMealSlot(trip, date, type, patch("eating_out" to eatingOut)).data
+    suspend fun addPlannedMeal(trip: String, meal: String, date: String, type: String) =
+        api.addPlannedMeal(trip, patch("meal_id" to meal, "meal_date" to date, "meal_type" to type)).data
+    suspend fun editPlannedMeal(trip: String, id: String, body: JsonObject) = api.editPlannedMeal(trip, id, body).data
+    suspend fun deletePlannedMeal(trip: String, id: String) = api.deletePlannedMeal(trip, id)
+    suspend fun copyPlannedMeal(trip: String, id: String, date: String, type: String) =
+        api.copyPlannedMeal(trip, id, patch("meal_date" to date, "meal_type" to type)).data
+    suspend fun saveVariation(trip: String, id: String) = api.saveVariation(trip, id).data
+    suspend fun groceries(trip: String) = api.groceries(trip).data
+    suspend fun addGrocery(trip: String, body: JsonObject) = api.addGrocery(trip, body).data
+    suspend fun editGrocery(trip: String, id: String, body: JsonObject) = api.editGrocery(trip, id, body).data
+    suspend fun deleteGrocery(trip: String, id: String) = api.deleteGrocery(trip, id)
+    suspend fun allTrips(): List<Trip> {
+        val result = mutableListOf<Trip>()
+        do {
+            val page = trips("all", result.size)
+            result.addAll(page.items)
+        } while (page.items.isNotEmpty() && result.size < page.total)
+        return result
+    }
+    suspend fun mealPlanSources(targetTripId: String): List<MealPlanSource> = allTrips()
+        .filter { it.id != targetTripId }
+        .mapNotNull { trip ->
+            val tripStart = trip.arrivalDate?.takeIf { trip.departureDate != null }
+            val start = tripStart ?: allStays(trip.id).mapNotNull { stay ->
+                stay.arrivalDate?.takeIf { stay.departureDate != null }
+            }.minOrNull()
+            start?.let { MealPlanSource(trip, it) }
+        }
     suspend fun attendeeChoices() = api.attendeeChoices().data
     suspend fun dashboard(year: Int) = api.dashboard(year).data
     suspend fun calendar(month: YearMonth) = api.calendar(month.toString()).data

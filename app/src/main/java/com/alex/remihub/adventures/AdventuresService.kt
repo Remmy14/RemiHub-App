@@ -6,6 +6,32 @@ import okhttp3.RequestBody
 import retrofit2.http.*
 
 interface AdventuresService {
+    @GET("adventures/ingredients") suspend fun ingredients(@Query("q") query: String = ""): Envelope<List<Ingredient>>
+    @POST("adventures/ingredients") suspend fun createIngredient(@Body body: JsonObject): Envelope<Ingredient>
+    @PATCH("adventures/ingredients/{id}") suspend fun editIngredient(@Path("id") id: String, @Body body: JsonObject): Envelope<Ingredient>
+    @DELETE("adventures/ingredients/{id}") suspend fun deleteIngredient(@Path("id") id: String)
+    @GET("adventures/meals") suspend fun meals(@Query("q") query: String = "", @Query("favorite") favorite: Boolean = false,
+        @Query("meal_type") mealType: String? = null): Envelope<List<Meal>>
+    @POST("adventures/meals") suspend fun createMeal(@Body body: JsonObject): Envelope<Meal>
+    @PATCH("adventures/meals/{id}") suspend fun editMeal(@Path("id") id: String, @Body body: JsonObject): Envelope<Meal>
+    @DELETE("adventures/meals/{id}") suspend fun deleteMeal(@Path("id") id: String)
+    @GET("adventures/trips/{trip}/meal-plan") suspend fun mealPlan(@Path("trip") trip: String): Envelope<MealPlan>
+    @POST("adventures/trips/{trip}/meal-plan/copy") suspend fun copyMealPlan(@Path("trip") trip: String, @Body body: JsonObject): Envelope<MealPlan>
+    @PUT("adventures/trips/{trip}/meal-plan/{date}/{type}") suspend fun setMealSlot(@Path("trip") trip: String,
+        @Path("date") date: String, @Path("type") type: String, @Body body: JsonObject): Envelope<MealSlot>
+    @POST("adventures/trips/{trip}/planned-meals") suspend fun addPlannedMeal(@Path("trip") trip: String, @Body body: JsonObject): Envelope<PlannedMeal>
+    @PATCH("adventures/trips/{trip}/planned-meals/{id}") suspend fun editPlannedMeal(@Path("trip") trip: String,
+        @Path("id") id: String, @Body body: JsonObject): Envelope<PlannedMeal>
+    @DELETE("adventures/trips/{trip}/planned-meals/{id}") suspend fun deletePlannedMeal(@Path("trip") trip: String, @Path("id") id: String)
+    @POST("adventures/trips/{trip}/planned-meals/{id}/copy") suspend fun copyPlannedMeal(@Path("trip") trip: String,
+        @Path("id") id: String, @Body body: JsonObject): Envelope<PlannedMeal>
+    @POST("adventures/trips/{trip}/planned-meals/{id}/save-to-library") suspend fun saveVariation(@Path("trip") trip: String,
+        @Path("id") id: String): Envelope<Meal>
+    @GET("adventures/trips/{trip}/groceries") suspend fun groceries(@Path("trip") trip: String): Envelope<GroceryList>
+    @POST("adventures/trips/{trip}/groceries") suspend fun addGrocery(@Path("trip") trip: String, @Body body: JsonObject): Envelope<GroceryItem>
+    @PATCH("adventures/trips/{trip}/groceries/{id}") suspend fun editGrocery(@Path("trip") trip: String,
+        @Path("id") id: String, @Body body: JsonObject): Envelope<GroceryItem>
+    @DELETE("adventures/trips/{trip}/groceries/{id}") suspend fun deleteGrocery(@Path("trip") trip: String, @Path("id") id: String)
     @GET("adventures/attendee-choices") suspend fun attendeeChoices(): Envelope<List<AttendeeChoice>>
     @GET("adventures/dashboard") suspend fun dashboard(@Query("year") year: Int, @Query("upcoming_limit") limit: Int = 20): Envelope<Dashboard>
     @GET("adventures/calendar") suspend fun calendar(@Query("month") month: String): Envelope<List<CalendarEntry>>

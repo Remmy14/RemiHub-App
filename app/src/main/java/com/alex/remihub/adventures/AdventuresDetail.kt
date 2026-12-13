@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 
-private val detailNames = listOf("Overview", "Plans", "Checklist", "Photos", "Memories")
+private val detailNames = listOf("Overview", "Plans", "Checklist", "Photos", "Memories", "Meals")
 
 internal fun stayMoveLabel(previous: CampgroundStay, next: CampgroundStay): String? {
     if (previous.campgroundId == next.campgroundId) return null
@@ -153,6 +153,7 @@ internal fun TripDetail(state: AdventuresUiState, model: AdventuresViewModel, on
             2 -> ChecklistSection(state, model, onTemplate)
             3 -> key(trip.id) { PhotosSection(state, model) }
             4 -> MemoriesSection(state, model)
+            5 -> MealsSection(state, model)
         }
     }
     if (canEdit && (addingStay || editingStay != null)) StayEditor(trip, editingStay, model) {

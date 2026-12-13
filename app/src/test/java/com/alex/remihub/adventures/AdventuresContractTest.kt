@@ -18,6 +18,138 @@ import retrofit2.HttpException
 import retrofit2.converter.gson.GsonConverterFactory
 
 class AdventuresContractTest {
+    @Test fun mealLibraryHidesStaleRowsDuringFilterChangesAndFailedSearch() {
+        val old = MealLibraryFilter("pasta", false, null)
+        val oldMeal = Meal("old", "Old dish", null, false, null, emptyList(), null)
+        var state = AdventuresUiState(meals = listOf(oldMeal), mealResultsFilter = old)
+        assertEquals(listOf(oldMeal), state.visibleLibraryMeals(old))
+
+        val changedFilters = listOf(
+            MealLibraryFilter("soup", false, null),
+            MealLibraryFilter("pasta", true, null),
+            MealLibraryFilter("pasta", false, "dinner")
+        )
+        changedFilters.forEach { filter ->
+            // The old response is still present while the next request is debounced or in flight.
+            assertTrue(state.visibleLibraryMeals(filter).isEmpty())
+        }
+
+        state = state.invalidateLibraryMeals()
+        assertTrue(state.visibleLibraryMeals(old).isEmpty())
+        state = state.copy(mealsLoading = false, mealsError = "Search failed")
+        changedFilters.forEach { filter -> assertTrue(state.visibleLibraryMeals(filter).isEmpty()) }
+        assertTrue(state.visibleLibraryMeals(old).isEmpty())
+
+        val currentMeal = Meal("new", "New dish", "dinner", true, null, emptyList(), null)
+        val current = changedFilters.last()
+        state = state.copy(meals = listOf(currentMeal), mealResultsFilter = current, mealsError = null)
+        assertEquals(listOf(currentMeal), state.visibleLibraryMeals(current))
+        assertTrue(state.visibleLibraryMeals(old).isEmpty())
+    }
+
+    @Test fun ingredientPickerIgnoresOutOfOrderSearchResponses() {
+        val search = LatestPickerSearch<Ingredient>()
+        val firstRequest = search.begin()
+        val secondRequest = search.begin()
+        var visible = emptyList<Ingredient>()
+        val newer = listOf(Ingredient("flour", "Flour", "Baking"))
+        val older = listOf(Ingredient("milk", "Milk", "Dairy"))
+        search.deliver(secondRequest, newer) { visible = it }
+        search.deliver(firstRequest, older) { visible = it }
+        assertEquals(newer, visible)
+        search.invalidate()
+        search.deliver(secondRequest, older) { visible = it }
+        assertEquals(newer, visible)
+    }
+
+    @Test fun mealPickerIgnoresInFlightResultsAfterQueryChanges() {
+        val search = LatestPickerSearch<Meal>()
+        val oldQuery = search.begin()
+        val stale = listOf(Meal("old", "Old dish", null, false, null, emptyList(), null))
+        var visible = emptyList<Meal>()
+        search.invalidate() // Typing a new query immediately hides and invalidates the old result.
+        search.deliver(oldQuery, stale) { visible = it }
+        assertTrue(visible.isEmpty())
+        val newQuery = search.begin()
+        val current = listOf(Meal("new", "New dish", null, true, null, emptyList(), null))
+        search.deliver(newQuery, current) { visible = it }
+        search.deliver(oldQuery, stale) { visible = it }
+        assertEquals(current, visible)
+    }
+
+    @Test fun mealAndGroceryWireModelsPreserveBackendState() {
+        val gson = Gson()
+        val plan = gson.fromJson("""{"days":[{"date":"2027-06-01","stays":["Lake"],"arrivals":["Lake"],"departures":[],
+            "slots":[{"meal_type":"breakfast","eating_out":false,"meals":[{"id":"planned-1","meal_id":"meal-1",
+            "meal_date":"2027-06-01","meal_type":"breakfast","name":"Pancakes","notes":null,"ingredients":[{"ingredient_id":"milk",
+            "name":"Milk","category":"Dairy","quantity":"1.50","unit":"cup"}]}]}]},
+            {"date":"2027-06-02","stays":["Lake","Pines"],"arrivals":["Pines"],"departures":["Lake"],"slots":[]}],
+            "outside_dates":[]}""", MealPlan::class.java)
+        assertEquals(listOf("2027-06-01", "2027-06-02"), plan.days.map { it.date })
+        assertEquals(listOf("Lake"), plan.days[1].departures)
+        assertEquals("1.50", plan.days[0].slots[0].meals[0].ingredients[0].quantity)
+        val groceries = gson.fromJson("""{"completed_count":1,"total_count":1,"items":[{"id":"g-1",
+            "ingredient_id":"milk","name":"Milk","category":"Dairy","manual":false,"quantity":null,"unit":null,
+            "completed":true,"additional_needed":true,"totals":[{"quantity":"2.50","unit":"cup","unspecified_count":0}],
+            "requirements":[{"quantity":"2.50","unit":"cup","planned_meal_id":"planned-1","meal_name":"Pancakes"}]}]}""",
+            GroceryList::class.java)
+        assertTrue(groceries.items.single().additionalNeeded)
+        assertEquals("2.50", groceries.items.single().totals.single().quantity)
+        assertEquals("Pancakes", groceries.items.single().requirements.single().mealName)
+        assertFalse(AdventuresUiState(currentUserId = "guest", trip = Trip(ownerUserId = "owner")).canEditTrip())
+    }
+
+    @Test fun mealAndGroceryCallsUseSharedAdventuresRoutes() = runBlocking {
+        val paths = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            paths += "${request.method} ${request.url.encodedPath}"
+            val body = when {
+                request.url.encodedPath.endsWith("/meal-plan") -> """{"success":true,"data":{"days":[],"outside_dates":[]}}"""
+                request.url.encodedPath.endsWith("/groceries") -> """{"success":true,"data":{"items":[],"completed_count":0,"total_count":0}}"""
+                else -> """{"success":true,"data":[]}"""
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(body.toResponseBody()).build()
+        }.build()
+        val service = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
+            .addConverterFactory(GsonConverterFactory.create()).build().create(AdventuresService::class.java)
+        val repo = AdventuresRepository(service)
+        assertTrue(repo.mealPlan("trip-1").days.isEmpty())
+        assertTrue(repo.groceries("trip-1").items.isEmpty())
+        assertTrue(repo.meals("pancakes", true, "breakfast").isEmpty())
+        assertEquals(listOf("GET /adventures/trips/trip-1/meal-plan", "GET /adventures/trips/trip-1/groceries",
+            "GET /adventures/meals"), paths)
+    }
+
+    @Test fun copyPlanSourcesIncludeAdventuresDatedOnlyByStays() = runBlocking {
+        val paths = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val path = chain.request().url.encodedPath
+            paths += path
+            val body = when (path) {
+                "/adventures/trips" -> """{"success":true,"data":{"items":[
+                    {"id":"target","arrival_date":"2027-07-01","departure_date":"2027-07-05"},
+                    {"id":"dated","title":"Dated","arrival_date":"2027-06-01","departure_date":"2027-06-03"},
+                    {"id":"stays-only","title":"Campground loop","arrival_date":null,"departure_date":null},
+                    {"id":"undated","title":"No dates","arrival_date":null,"departure_date":null}],
+                    "total":4,"limit":50,"offset":0}}"""
+                "/adventures/trips/stays-only/stays" -> """{"success":true,"data":{"items":[
+                    {"id":"stay-1","arrival_date":"2027-05-02","departure_date":"2027-05-04"},
+                    {"id":"stay-2","arrival_date":"2027-05-04","departure_date":"2027-05-07"}],
+                    "total":2,"limit":100,"offset":0}}"""
+                else -> """{"success":true,"data":{"items":[],"total":0,"limit":100,"offset":0}}"""
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(body.toResponseBody()).build()
+        }.build()
+        val service = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
+            .addConverterFactory(GsonConverterFactory.create()).build().create(AdventuresService::class.java)
+        val sources = AdventuresRepository(service).mealPlanSources("target")
+        assertEquals(listOf("dated", "stays-only"), sources.map { it.trip.id })
+        assertEquals(listOf("2027-06-01", "2027-05-02"), sources.map { it.startDate })
+        assertFalse(paths.contains("/adventures/trips/dated/stays"))
+    }
     @Test fun child404OnlyRevokesWhenTripReadAlsoFails() = runBlocking {
         fun http(code: Int) = HttpException(retrofit2.Response.error<Any>(code, "missing".toResponseBody()))
         var checks = 0
