@@ -64,6 +64,7 @@ import com.alex.remihub.spotify.SpotifyReviewScreen
 import com.alex.remihub.vehicles.VehiclesScreen
 import com.alex.remihub.weightlifting.WeightliftingScreen
 import com.alex.remihub.mead.MeadScreen
+import com.alex.remihub.humidor.HumidorScreen
 import com.alex.remihub.bluejackets.BlueJacketsScreen
 import com.alex.remihub.ui.theme.ModuleTheme
 import com.alex.remihub.ui.StatePanel
@@ -182,6 +183,7 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
         ModuleConfig(Screen.Challenges.route, "Fitness Challenges", R.drawable.challenges_icon, 19),
         ModuleConfig(Screen.Vehicles.route, "Vehicles", R.drawable.vehicles_icon, 14),
         ModuleConfig(Screen.Mead.route, "Mead", R.drawable.mead_icon, 15),
+        ModuleConfig(Screen.Humidor.route, "Humidor", R.drawable.humidor_icon, 23),
         ModuleConfig(Screen.BlueJackets.route, "Blue Jackets", R.drawable.blue_jackets_icon, 17),
         ModuleConfig(Screen.Adventures.route, "Adventures", R.drawable.adventures_icon, 18),
         ModuleConfig(Screen.DrinkTracker.route, "Drink Tracker", R.drawable.drink_tracker_icon, 21),
@@ -456,6 +458,7 @@ fun RemiHubApp(
             )
         }
         accessControlled(Screen.Mead.route) { MeadScreen() }
+        accessControlled(Screen.Humidor.route) { HumidorScreen(currentUser.value.id, onBack = { navController.popBackStack() }) }
         accessControlled(Screen.BlueJackets.route) { BlueJacketsScreen() }
         accessControlled(Screen.Adventures.route) { AdventuresScreen(currentUser.value.id, onBack = { navController.popBackStack() }) }
         accessControlled(Screen.DrinkTracker.route) { DrinkTrackerScreen(onBack = { navController.popBackStack() }) }

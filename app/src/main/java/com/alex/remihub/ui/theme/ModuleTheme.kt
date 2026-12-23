@@ -24,6 +24,7 @@ private fun identityFor(route: String): Identity = when {
     route.startsWith("weather") || route.startsWith("pool_monitor") || route.startsWith("fieldwatch") ->
         Identity(Color(0xFF176486), Color(0xFF91D3F3))
     route.startsWith("mead") -> Identity(Color(0xFF815B18), Color(0xFFF4CF83))
+    route.startsWith("humidor") -> Identity(Color(0xFF77522E), Color(0xFFE9C697))
     route.startsWith("spotify") -> Identity(Color(0xFF206A4E), Color(0xFF8FDCB5))
     route.startsWith("race_day") -> Identity(Color(0xFF9B3A31), Color(0xFFFFB4AA))
     route.startsWith("autographs") -> Identity(Color(0xFF705798), Color(0xFFD9BEFF))

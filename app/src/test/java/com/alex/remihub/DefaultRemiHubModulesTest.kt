@@ -16,6 +16,7 @@ class DefaultRemiHubModulesTest {
         val challenges = modules.firstOrNull { it.route == Screen.Challenges.route }
         val weightlifting = modules.firstOrNull { it.route == Screen.Weightlifting.route }
         val mead = modules.firstOrNull { it.route == Screen.Mead.route }
+        val humidor = modules.firstOrNull { it.route == Screen.Humidor.route }
         val vehicles = modules.firstOrNull { it.route == Screen.Vehicles.route }
         val blueJackets = modules.firstOrNull { it.route == Screen.BlueJackets.route }
         val adventures = modules.firstOrNull { it.route == Screen.Adventures.route }
@@ -26,6 +27,7 @@ class DefaultRemiHubModulesTest {
         assertNotNull(challenges)
         assertNull(weightlifting)
         assertNotNull(mead)
+        assertNotNull(humidor)
         assertNotNull(vehicles)
         assertNotNull(blueJackets)
         assertNotNull(adventures)
@@ -58,11 +60,13 @@ class DefaultRemiHubModulesTest {
 
         assertNotNull(standardModules.firstOrNull { it.route == Screen.Fitness.route })
         assertNotNull(standardModules.firstOrNull { it.route == Screen.Mead.route })
+        assertNotNull(standardModules.firstOrNull { it.route == Screen.Humidor.route })
         assertNotNull(standardModules.firstOrNull { it.route == Screen.Vehicles.route })
         assertNotNull(standardModules.firstOrNull { it.route == Screen.BlueJackets.route })
         assertNull(standardModules.firstOrNull { it.route == Screen.Weightlifting.route })
         assertNotNull(adminModules.firstOrNull { it.route == Screen.Fitness.route })
         assertNotNull(adminModules.firstOrNull { it.route == Screen.Mead.route })
+        assertNotNull(adminModules.firstOrNull { it.route == Screen.Humidor.route })
         assertNotNull(adminModules.firstOrNull { it.route == Screen.Vehicles.route })
         assertNull(adminModules.firstOrNull { it.route == Screen.Weightlifting.route })
         assertNull(standardModules.firstOrNull { it.route == Screen.Agent.route })

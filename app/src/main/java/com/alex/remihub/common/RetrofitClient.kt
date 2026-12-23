@@ -3,6 +3,7 @@ package com.alex.remihub.common
 import com.alex.remihub.BuildConfig
 import com.alex.remihub.agent.AgentService
 import com.alex.remihub.health.ServiceHealthService
+import com.alex.remihub.humidor.HumidorService
 import com.alex.remihub.adventures.AdventuresService
 import com.alex.remihub.drinktracker.DrinkTrackerService
 import com.alex.remihub.bluejackets.BlueJacketsService
@@ -86,5 +87,6 @@ object RetrofitClient {
     val spotifyService: RemiHubSpotifyService by lazy { retrofit.create(RemiHubSpotifyService::class.java) }
     val weightliftingService: WeightliftingService by lazy { retrofit.create(WeightliftingService::class.java) }
     val meadService: MeadService by lazy { retrofit.create(MeadService::class.java) }
+    val humidorService: HumidorService by lazy { retrofit.create(HumidorService::class.java) }
     val vehiclesService: VehiclesService by lazy { retrofit.create(VehiclesService::class.java) }
 }

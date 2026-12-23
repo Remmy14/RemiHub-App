@@ -18,7 +18,7 @@ class ModuleAccessTest {
             Screen.Weather.route to "weather", Screen.RhStorage.route to "rh_storage",
             Screen.Fitness.route to "fitness", Screen.Challenges.route to "fitness_challenges",
             Screen.Finance.route to "finance", Screen.KidsInvesting.route to "kids_investing",
-            Screen.Mead.route to "mead", Screen.Spotify.route to "spotify",
+            Screen.Mead.route to "mead", Screen.Humidor.route to "humidor", Screen.Spotify.route to "spotify",
             Screen.Vehicles.route to "vehicles", Screen.BlueJackets.route to "blue_jackets",
             Screen.Adventures.route to "adventures", Screen.DrinkTracker.route to "drink_tracker", Screen.Christmas.route to "christmas"
         )
@@ -48,11 +48,12 @@ class ModuleAccessTest {
     @Test fun administratorAndCatalogCoverBackendModules() {
         val admin = AuthenticatedUser("id", "admin@example.invalid", null, "admin", listOf("*"))
         assertTrue(canAccessRoute(admin, Screen.Christmas.route))
+        assertTrue(canAccessRoute(admin, Screen.Humidor.route))
         assertTrue(canAccessRoute(admin, Screen.Agent.route))
         assertTrue(canAccessRoute(admin, Screen.ServiceHealth.route))
         assertFalse(canAccessRoute(member("*"), Screen.ServiceHealth.route))
         assertFalse(canAccessRoute(member("*"), Screen.Agent.route))
         assertFalse(canAccessRoute(AuthenticatedUser("id", "m@example.invalid", null, "member", null), Screen.Pool.route))
-        assertTrue(privateModuleGrants.map { it.key }.containsAll(listOf("drink_tracker", "christmas")))
+        assertTrue(privateModuleGrants.map { it.key }.containsAll(listOf("drink_tracker", "christmas", "humidor")))
     }
 }

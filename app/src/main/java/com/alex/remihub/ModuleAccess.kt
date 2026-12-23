@@ -29,6 +29,7 @@ internal fun canAccessRoute(user: AuthenticatedUser, route: String, accessReady:
         path == Screen.Finance.route || path.startsWith("finance/") -> "finance"
         path == Screen.KidsInvesting.route -> "kids_investing"
         path == Screen.Mead.route -> "mead"
+        path == Screen.Humidor.route -> "humidor"
         path == Screen.Weightlifting.route -> "weightlifting"
         path == Screen.Spotify.route -> "spotify"
         path == Screen.Vehicles.route -> "vehicles"
