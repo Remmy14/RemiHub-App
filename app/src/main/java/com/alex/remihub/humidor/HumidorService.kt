@@ -57,11 +57,14 @@ data class StockEvent(val id: String, val kind: String, val quantity: Int,
     val to_location: String?, val notes: String?)
 data class Smoke(val id: String, val cigar_id: String, val batch_id: String,
     val placement_id: String, val display_label: String, val smoked_at: String,
-    val age_days_at_smoking: Int, val rating: Double, val tasting_notes: String?,
+    val age_days_at_smoking: Int, val score: Double,
+    val appearance: Double?, val construction: Double?, val draw: Double?,
+    val burn: Double?, val flavor: Double?, val overall_experience: Double?,
+    val tasting_notes: String?,
     val flavors: List<String>, val other_notes: String?, val remaining_in_placement: Int?)
 data class Photo(val id: String, val smoke_id: String, val byte_size: Int,
     val content_type: String?, val created_at: String?)
-data class RatedCigar(val id: String, val display_label: String, val rating: Double)
+data class RatedCigar(val id: String, val display_label: String, val score: Double)
 data class RecentActivity(val kind: String, val occurred_at: String, val display_label: String)
 data class Dashboard(val total: Int, val locations: List<Location>, val resting_180_days: Int,
     val recent: List<RecentActivity>, val personal_rating: Double?, val smoke_count: Int,
@@ -75,7 +78,9 @@ data class TransferInput(val placement_id: String, val quantity: Int,
 data class AdjustInput(val placement_id: String, val delta: Int,
     val occurred_at: String, val notes: String)
 data class SmokeInput(val idempotency_key: String, val placement_id: String,
-    val smoked_at: String, val rating: Double, val tasting_notes: String?,
+    val smoked_at: String, val appearance: Double, val construction: Double,
+    val draw: Double, val burn: Double, val flavor: Double, val overall_experience: Double,
+    val tasting_notes: String?,
     val flavors: List<String>, val other_notes: String?)
 data class InventoryFilters(val q: String = "", val locationId: String? = null,
     val wrapper: String = "", val strength: String = "", val minAgeDays: Int = 0,

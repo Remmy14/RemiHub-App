@@ -20,6 +20,51 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class HumidorContractTest {
     private val gson = GsonBuilder().serializeNulls().create()
 
+    @Test fun sixHalfStepRatingsProduceExactContributionsAndRequireExplicitZero() {
+        assertFalse(validRatings(listOf(null, 0, 0, 0, 0, 0)))
+        assertTrue(validRatings(listOf(0, 0, 0, 0, 0, 0)))
+        assertEquals(0, scoreCents(listOf(0, 0, 0, 0, 0, 0)))
+        assertEquals(750, contributionCents(10, 15))
+        assertEquals(8525, scoreCents(listOf(17, 16, 18, 15, 18, 17)))
+        assertEquals("85.25", centsText(8525))
+        assertEquals("0.75", centsText(contributionCents(1, 15)))
+        assertFalse(validRatings(listOf(0, 0, 0, 0, 0, 21)))
+        assertFalse(validRatings(listOf(0, 0, 0)))
+    }
+
+    @Test fun smokeWireUsesSixFieldsAndServerScoresAcrossMixedHistory() {
+        val body = gson.toJsonTree(SmokeInput("key", "placement", "2026-12-20T19:00:00Z",
+            0.0, 8.0, 9.0, 7.5, 9.0, 8.5, null, emptyList(), null)).asJsonObject
+        assertEquals(0.0, body.get("appearance").asDouble, 0.0)
+        assertEquals(7.5, body.get("burn").asDouble, 0.0)
+        assertFalse(body.has("rating"))
+        assertFalse(body.has("score"))
+        assertFalse(body.has("total"))
+
+        val type = object : TypeToken<HumidorEnvelope<HumidorPage<Smoke>>>() {}.type
+        val page: HumidorEnvelope<HumidorPage<Smoke>> = gson.fromJson("""{
+          "success":true,"data":{"total":2,"limit":200,"offset":0,"items":[
+          {"id":"new","cigar_id":"c","batch_id":"b","placement_id":"p",
+           "display_label":"Blend","smoked_at":"2026-12-20T19:00:00Z","age_days_at_smoking":10,
+           "score":85.25,"appearance":8.5,"construction":8,"draw":9,"burn":7.5,
+           "flavor":9,"overall_experience":8.5,"flavors":[]},
+          {"id":"old","cigar_id":"c","batch_id":"b","placement_id":"p",
+           "display_label":"Blend","smoked_at":"2025-12-20T19:00:00Z","age_days_at_smoking":5,
+           "score":84,"appearance":null,"construction":null,"draw":null,"burn":null,
+           "flavor":null,"overall_experience":null,"flavors":[]}]}}""", type)
+        assertEquals("85.25", scoreText(page.data.items[0].score))
+        assertTrue(hasBreakdown(page.data.items[0]))
+        assertEquals("84", scoreText(page.data.items[1].score))
+        assertFalse(hasBreakdown(page.data.items[1]))
+
+        val dashboard: Dashboard = gson.fromJson("""{"total":3,"locations":[],
+          "resting_180_days":0,"recent":[],"personal_rating":84.63,"smoke_count":2,
+          "highest_rated":[{"id":"c","display_label":"Blend","score":85.25}]}""",
+            Dashboard::class.java)
+        assertEquals("84.63", scoreText(dashboard.personal_rating!!))
+        assertEquals("85.25", scoreText(dashboard.highest_rated.single().score))
+    }
+
     @Test fun adaptiveCardsUsePhoneAndTabletWidthsWithoutNewDeviceRequirements() {
         assertEquals(1, humidorCardColumns(412.dp))
         assertEquals(2, humidorCardColumns(800.dp))
@@ -238,11 +283,14 @@ class HumidorContractTest {
         try {
             val store = PendingSmokeStore(directory)
             val json = gson.toJson(SmokeInput("55555555-5555-4555-8555-555555555555", "placement",
-                "2026-12-20T19:00:00Z", 8.5, "Cocoa", listOf("cedar"), null))
+                "2026-12-20T19:00:00Z", 8.5, 8.0, 9.0, 7.5, 9.0, 8.5,
+                "Cocoa", listOf("cedar"), null))
             assertTrue(store.saveIfAbsent("account-a", json))
             assertEquals(json, PendingSmokeStore(directory).read("account-a"))
             assertNull(store.read("account-b"))
             assertTrue(json.contains("\"idempotency_key\""))
+            assertTrue(json.contains("\"overall_experience\":8.5"))
+            assertFalse(json.contains("\"rating\""))
             assertTrue(json.contains("\"other_notes\":null"))
             assertTrue(store.clearIfMatches("account-a", json))
             assertNull(store.read("account-a"))
@@ -255,9 +303,11 @@ class HumidorContractTest {
             val state = MutableStateFlow(HumidorState(pendingRestore = false))
             val store = PendingSmokeStore(directory)
             val first = gson.toJson(SmokeInput("11111111-1111-4111-8111-111111111111", "placement",
-                "2026-12-20T19:00:00Z", 8.5, null, emptyList(), null))
+                "2026-12-20T19:00:00Z", 8.5, 8.0, 9.0, 7.5, 9.0, 8.5,
+                null, emptyList(), null))
             val second = gson.toJson(SmokeInput("22222222-2222-4222-8222-222222222222", "placement",
-                "2026-12-20T19:00:01Z", 8.5, null, emptyList(), null))
+                "2026-12-20T19:00:01Z", 8.5, 8.0, 9.0, 7.5, 9.0, 8.5,
+                null, emptyList(), null))
 
             assertTrue(reserveNewSmoke(state))
             assertFalse(reserveNewSmoke(state)) // Before the first coroutine has saved anything.
@@ -273,6 +323,54 @@ class HumidorContractTest {
             assertNull(reservePendingSmoke(state))
             assertTrue(store.clearIfMatches("account-a", first))
             assertNull(store.read("account-a"))
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun uncertainSixFieldSaveRetriesTheSameRequestAndKeyOnce() {
+        val directory = Files.createTempDirectory("humidor-uncertain-smoke-test").toFile()
+        try {
+            val state = MutableStateFlow(HumidorState(pendingRestore = false))
+            val store = PendingSmokeStore(directory)
+            val body = gson.toJson(SmokeInput("33333333-3333-4333-8333-333333333333", "placement",
+                "2026-12-20T19:00:00Z", 0.0, 8.0, 9.0, 7.5, 9.0, 8.5,
+                "Cocoa", listOf("cedar"), null))
+            val request = gson.fromJson(body, SmokeInput::class.java)
+            val serialized = gson.toJsonTree(request).asJsonObject
+            for (category in ratingCategories) assertTrue(serialized.has(category.key))
+            assertFalse(serialized.has("rating"))
+            assertFalse(serialized.has("score"))
+
+            var stock = 2
+            var attempts = 0
+            val committed = mutableMapOf<String, String>()
+            fun send(json: String): String {
+                attempts++
+                val key = gson.fromJson(json, SmokeInput::class.java).idempotency_key
+                val prior = committed[key]
+                if (prior == null) { committed[key] = json; stock-- }
+                else assertEquals(prior, json)
+                if (attempts == 1) throw java.io.IOException("response lost after commit")
+                return "smoke-one"
+            }
+
+            assertTrue(reserveNewSmoke(state))
+            assertTrue(store.saveIfAbsent("account-a", body))
+            try {
+                send(body)
+                fail("The first response should be lost")
+            } catch (_: java.io.IOException) { }
+            state.value = state.value.copy(smokeBusy = false, pendingJson = body)
+            assertEquals(1, stock)
+            assertFalse(canStartSmoke(state.value))
+            assertNull(PendingSmokeStore(directory).read("account-b"))
+            val retry = reservePendingSmoke(state)
+            assertEquals(body, retry)
+            assertNull(reservePendingSmoke(state))
+            assertEquals("smoke-one", send(retry!!))
+            assertTrue(store.clearIfMatches("account-a", retry!!))
+            assertNull(store.read("account-a"))
+            assertEquals(2, attempts)
+            assertEquals(1, stock)
         } finally { directory.deleteRecursively() }
     }
 

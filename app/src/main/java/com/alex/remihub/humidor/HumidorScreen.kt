@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.math.roundToInt
 
 private enum class HumidorDestination(val label: String, val symbol: String) {
     Home("Home", "H"), Collection("Collection", "◇"), Inventory("Inventory", "▤"),
@@ -115,14 +116,15 @@ private val line = Color(0xFFD8D8C9)
 @Composable private fun HumidorChrome(destination: HumidorDestination, inDetail: Boolean,
     accessRevoked: Boolean, backToPrevious: Boolean, onBack: () -> Unit,
     onRefresh: () -> Unit, onDestination: (HumidorDestination) -> Unit,
-    snackbarHostState: SnackbarHostState, content: @Composable (Boolean) -> Unit) {
+    snackbarHostState: SnackbarHostState, editor: Boolean = false,
+    content: @Composable (Boolean) -> Unit) {
     BoxWithConstraints {
         val tablet = humidorCardColumns(maxWidth) == 2
         Scaffold(containerColor = MaterialTheme.colorScheme.background,
             topBar = { TopAppBar(
                 title = { Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BandMark(); Text(if (inDetail) "Details" else if (destination == HumidorDestination.Home)
+                    BandMark(); Text(if (editor) "Log a smoke" else if (inDetail) "Details" else if (destination == HumidorDestination.Home)
                         "Humidor" else destination.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } },
                 navigationIcon = { TextButton(onClick = onBack, modifier = Modifier.semantics {
@@ -187,6 +189,7 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
         var createLocation by remember(userId) { mutableStateOf(false) }
         var showFilters by remember(userId) { mutableStateOf(false) }
         var abandonConfirm by remember(userId) { mutableStateOf(false) }
+        var discardSmokeConfirm by remember(userId) { mutableStateOf(false) }
         var photoPickScope by remember(userId) { mutableStateOf<Pair<String, String>?>(null) }
         val snackbarHostState = remember(userId) { SnackbarHostState() }
         val context = LocalContext.current
@@ -197,11 +200,12 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
                 scope.second == state.selectedSmoke?.id && !state.accessRevoked)
                 model.uploadPhoto(context.contentResolver, uri)
         }
-        val dialogOpen = editingCigar != null || newCigar != null || adding != null || smoking != null ||
+        val dialogOpen = editingCigar != null || newCigar != null || adding != null ||
             moving != null || locationEditor != null || createLocation || showFilters || abandonConfirm ||
-            state.providerVariants.size > 1
+            discardSmokeConfirm || state.providerVariants.size > 1
         fun closeTop() {
             when {
+                smoking != null -> discardSmokeConfirm = true
                 state.selectedSmoke != null -> model.closeSmoke()
                 detailRequest != null -> { detailRequest = null; model.closeCigar() }
                 route.size > 1 -> route.removeAt(route.lastIndex)
@@ -209,9 +213,10 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
             }
         }
         BackHandler(state.accountId == userId && !dialogOpen &&
-            (state.selectedSmoke != null || detailRequest != null || route.size > 1)) { closeTop() }
+            (smoking != null || state.selectedSmoke != null || detailRequest != null || route.size > 1)) { closeTop() }
         LaunchedEffect(state.confirmedSmoke?.id) {
             if (state.accountId == userId) state.confirmedSmoke?.let {
+                smoking = null
                 detailRequest = null; model.closeCigar(); navigate(HumidorDestination.Journal)
                 model.inspectSmoke(it); model.clearConfirmedSmoke()
             }
@@ -234,9 +239,9 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
         LaunchedEffect(state.notice) {
             state.notice?.let { snackbarHostState.showSnackbar(it); model.clearNotice() }
         }
-        val inDetail = state.selectedSmoke != null || detailRequest != null
+        val inDetail = smoking != null || state.selectedSmoke != null || detailRequest != null
         HumidorChrome(destination, inDetail, state.accessRevoked, inDetail || route.size > 1,
-            ::closeTop, model::refresh, { navigate(it) }, snackbarHostState) { tablet ->
+            ::closeTop, model::refresh, { navigate(it) }, snackbarHostState, editor = smoking != null) { tablet ->
                 Column(Modifier.fillMaxSize()) {
                         if (state.accountId != userId) return@Column
                         if (state.accessRevoked) {
@@ -253,6 +258,14 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
                             "Retry smoke", model::retrySmoke) { abandonConfirm = true }
                         HumidorSurface {
                                 when {
+                                    smoking != null -> key(userId, smoking!!.id) {
+                                        val place = smoking!!
+                                        SmokeEditor(place, !canStartSmoke(state),
+                                            onSave = { smokedAt, ratings, tasting, flavors, other ->
+                                                model.submitSmoke(place.id, smokedAt, ratings,
+                                                    tasting, flavors, other)
+                                            })
+                                    }
                                     !inDetail && state.stockSyncing -> Box(Modifier.fillMaxSize(),
                                         contentAlignment = Alignment.Center) { Text("Updating collection totals…") }
                                     !inDetail && state.stockUnavailable -> EmptyMessage(
@@ -319,6 +332,13 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
             if (abandonConfirm) ConfirmDialog("Start a new smoke?",
                 "The previous request may already have succeeded. Check Journal before starting another smoke.",
                 onDismiss = { abandonConfirm = false }) { model.abandonSmoke(); abandonConfirm = false }
+            if (discardSmokeConfirm) ConfirmDialog("Leave Log a smoke?",
+                if (state.pendingJson != null || state.smokeBusy)
+                    "Your request is still pending. Retry will use the same request and remove only one cigar."
+                else "Your ratings and notes have not been saved.",
+                onDismiss = { discardSmokeConfirm = false }) {
+                smoking = null; discardSmokeConfirm = false
+            }
             if (newCigar != null || editingCigar != null) CigarEditor(
                 initial = editingCigar?.input() ?: newCigar ?: CigarInput("", ""),
                 title = if (editingCigar != null) "Correct details" else "Save variant",
@@ -338,10 +358,6 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
                 }, onSave = { input -> model.add(input) {
                     adding = null; detailRequest = null; model.closeCigar(); navigate(HumidorDestination.Inventory)
                 } }) }
-            smoking?.let { place -> SmokeDialog(place, !canStartSmoke(state),
-                onDismiss = { smoking = null }, onSave = { smokedAt, rating, tasting, flavors, other ->
-                    model.submitSmoke(place.id, smokedAt, rating, tasting, flavors, other); smoking = null
-                }) }
             moving?.let { (kind, place) -> MovementDialog(kind, place, state.locations,
                 state.busy || state.stockSyncing, state.error,
                 onDismiss = { moving = null }, onSave = { quantity, occurredAt, destinationId, notes ->
@@ -513,7 +529,7 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
                 }
             } }
             item { SectionTitle("Highest rated", "Journal", onJournal) }
-            item { Text("Average rating ${data.personal_rating?.let { "$it/10" } ?: "—"}",
+            item { Text("Personal average ${data.personal_rating?.let { "${scoreText(it)}/100" } ?: "—"}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (data.highest_rated.isEmpty()) item { Text("Your ratings will appear after a tasting.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -521,7 +537,7 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
                 Modifier.fillMaxWidth().clickable { onCigar(cigar.id) }) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(cigar.display_label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    Text("${cigar.rating}/10", color = MaterialTheme.colorScheme.secondary)
+                    Text("${scoreText(cigar.score)}/100", color = MaterialTheme.colorScheme.secondary)
                 }
             } }
         }
@@ -780,7 +796,7 @@ internal fun inventoryIdentity(placements: List<Placement>, cigar: Cigar?): Inve
                 Text(smoke.tasting_notes?.takeIf(String::isNotBlank) ?: "Tasting notes not added",
                     style = MaterialTheme.typography.titleMedium, maxLines = 3,
                     overflow = TextOverflow.Ellipsis)
-                Text("${smoke.rating}/10 · ${smoke.display_label}", style = MaterialTheme.typography.bodyMedium)
+                Text("${scoreText(smoke.score)}/100 · ${smoke.display_label}", style = MaterialTheme.typography.bodyMedium)
                 Text("${friendlyTimestamp(smoke.smoked_at)} · ${smoke.age_days_at_smoking} days old",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -870,7 +886,22 @@ internal fun inventoryIdentity(placements: List<Placement>, cigar: Cigar?): Inve
         item { TextButton(onClick = onClose) { Text("‹ Journal") } }
         item { Text(smoke.tasting_notes?.takeIf(String::isNotBlank) ?: "Tasting notes not added",
             style = MaterialTheme.typography.titleLarge) }
-        item { Text("${smoke.rating}/10 · ${smoke.display_label}", style = MaterialTheme.typography.titleMedium) }
+        item { Text("${scoreText(smoke.score)}/100 · ${smoke.display_label}", style = MaterialTheme.typography.titleMedium) }
+        if (hasBreakdown(smoke)) item {
+            CardSurface(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Weighted ratings", style = MaterialTheme.typography.titleMedium)
+                    ratingCategories.forEach { category ->
+                        val rating = smokeRating(smoke, category.key)!!
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${category.label} · ${scoreText(rating)}/10", Modifier.weight(1f))
+                            Text("${scoreText(rating * category.weight / 10)}/${category.weight}")
+                        }
+                    }
+                }
+            }
+        } else item { Text("Category ratings were not recorded for this historical score.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { Text("${smoke.age_days_at_smoking} days old when smoked · ${friendlyTimestamp(smoke.smoked_at)}",
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (smoke.flavors.isNotEmpty()) item { Text("Flavors: ${smoke.flavors.joinToString()}") }
@@ -1029,34 +1060,131 @@ internal fun inventoryIdentity(placements: List<Placement>, cigar: Cigar?): Inve
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
-@Composable private fun SmokeDialog(place: Placement, pending: Boolean, onDismiss: () -> Unit,
-    onSave: (String, Double, String?, List<String>, String?) -> Unit) {
-    var rating by remember { mutableStateOf("8.0") }
-    var smokedDate by remember { mutableStateOf(LocalDate.now()) }
-    var smokedTime by remember { mutableStateOf(LocalTime.now().withSecond(0).withNano(0)) }
-    var tasting by remember { mutableStateOf("") }
-    var flavors by remember { mutableStateOf("") }
-    var other by remember { mutableStateOf("") }
-    val value = rating.toDoubleOrNull()
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Log a smoke") }, text = {
-        Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(place.display_label, style = MaterialTheme.typography.titleMedium)
-            Text("From ${place.location_name} · ${place.quantity} in this batch placement · ${place.age_days} days old",
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (pending) Text("Resolve the previous pending smoke first.", color = MaterialTheme.colorScheme.error)
-            Input("Rating 0–10 (one decimal)", rating, keyboardType = KeyboardType.Decimal) { rating = it }
-            Input("Tasting notes", tasting, multiline = true) { tasting = it }
-            Input("Flavors, comma separated", flavors) { flavors = it }
-            DateTimeChoice("Smoked", smokedDate, smokedTime,
-                onDate = { smokedDate = it }, onTime = { smokedTime = it })
-            Input("Other notes", other, multiline = true) { other = it }
+@Composable private fun SmokeEditor(place: Placement, pending: Boolean,
+    initialRatings: List<Int> = List(6) { -1 },
+    onSave: (String, List<Int>, String?, List<String>, String?) -> Unit) {
+    var ratings by rememberSaveable(place.id) { mutableStateOf(ArrayList(initialRatings)) }
+    var smokedDateText by rememberSaveable(place.id) { mutableStateOf(LocalDate.now().toString()) }
+    var smokedTimeText by rememberSaveable(place.id) {
+        mutableStateOf(LocalTime.now().withSecond(0).withNano(0).toString())
+    }
+    val smokedDate = LocalDate.parse(smokedDateText)
+    val smokedTime = LocalTime.parse(smokedTimeText)
+    var tasting by rememberSaveable(place.id) { mutableStateOf("") }
+    var flavors by rememberSaveable(place.id) { mutableStateOf("") }
+    var other by rememberSaveable(place.id) { mutableStateOf("") }
+    val selected = ratings.map { it.takeIf { step -> step >= 0 } }
+    val complete = validRatings(selected)
+    val subtotal = scoreCents(selected)
+    fun setRating(index: Int, halfSteps: Int) {
+        ratings = ArrayList(ratings).apply { set(index, halfSteps.coerceIn(0, 20)) }
+    }
+    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight()) {
+        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (complete) "Ready to save" else "${selected.count { it != null }} of 6 rated",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (complete) "Weighted total" else "Current subtotal",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Text("${centsText(subtotal)}/100", style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            }
         }
-    }, confirmButton = { Button(onClick = { onSave(localOffsetTimestamp(smokedDate, smokedTime),
-        value!!, tasting.ifBlank { null },
-        flavors.split(',').map(String::trim).filter(String::isNotBlank), other.ifBlank { null }) },
-        enabled = !pending && value != null && value in 0.0..10.0 && value * 10 % 1 == 0.0) { Text("Save smoke") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Rate this smoke", style = MaterialTheme.typography.headlineMedium)
+            CardSurface(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(place.display_label, style = MaterialTheme.typography.titleMedium)
+                    Text("From ${place.location_name} · ${place.quantity} in this batch · ${place.age_days} days old",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text("Choose each rating deliberately. Zero counts; an unset category does not.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ratingCategories.forEachIndexed { index, category ->
+                RatingCard(category, ratings[index], onChange = { setRating(index, it) })
+            }
+            CardSurface(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("The tasting", style = MaterialTheme.typography.titleMedium)
+                    DateTimeChoice("Smoked", smokedDate, smokedTime,
+                        onDate = { smokedDateText = it.toString() },
+                        onTime = { smokedTimeText = it.toString() })
+                    Input("Tasting notes", tasting, multiline = true) { tasting = it }
+                    Input("Flavors, comma separated", flavors) { flavors = it }
+                    Input("Other notes", other, multiline = true) { other = it }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (pending) Text("Resolve the previous pending smoke before saving.",
+                    color = MaterialTheme.colorScheme.error)
+                if (!complete) Text("Rate all six categories to save.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { onSave(localOffsetTimestamp(smokedDate, smokedTime), ratings.toList(),
+                    tasting.ifBlank { null }, flavors.split(',').map(String::trim)
+                        .filter(String::isNotBlank), other.ifBlank { null }) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    enabled = complete && !pending) { Text("Save smoke · ${centsText(subtotal)}/100") }
+            }
+        }
+    }
+}
+
+@Composable private fun RatingCard(category: RatingCategory, halfSteps: Int, onChange: (Int) -> Unit) {
+    val set = halfSteps >= 0
+    val value = if (set) centsText(halfSteps * 50) else "Not rated"
+    val contribution = if (set) centsText(contributionCents(halfSteps, category.weight)) else "—"
+    CardSurface(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(category.label, style = MaterialTheme.typography.titleMedium)
+                    Text(category.guidance, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("$contribution/${category.weight}", style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+            Text("$value${if (set) "/10" else ""}", style = MaterialTheme.typography.titleMedium)
+            Slider(value = (if (set) halfSteps else 0) / 2f,
+                onValueChange = { onChange((it * 2).roundToInt()) },
+                valueRange = 0f..10f, steps = 19,
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = "${category.label} rating, $value out of 10"
+                })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { onChange(0) }, enabled = !set,
+                    modifier = Modifier.heightIn(min = 48.dp).semantics {
+                        contentDescription = "Set ${category.label} to zero"
+                    }) { Text("Set 0") }
+                OutlinedButton(onClick = { onChange((if (set) halfSteps else 1) - 1) },
+                    enabled = !set || halfSteps > 0,
+                    modifier = Modifier.heightIn(min = 48.dp).semantics {
+                        contentDescription = "Decrease ${category.label} by 0.5"
+                    }) { Text("−0.5") }
+                OutlinedButton(onClick = { onChange((if (set) halfSteps else 0) + 1) },
+                    enabled = !set || halfSteps < 20,
+                    modifier = Modifier.heightIn(min = 48.dp).semantics {
+                        contentDescription = "Increase ${category.label} by 0.5"
+                    }) { Text("+0.5") }
+            }
+        }
+    }
 }
 
 @Composable private fun MovementDialog(kind: String, place: Placement, locations: List<Location>,
@@ -1142,7 +1270,7 @@ private fun previewDashboard() = Dashboard(16,
         Location("travel", "Travel case", true, null, 4)), 7,
     listOf(RecentActivity("add", "2026-12-20T17:00:00Z", previewCatalog()[0].display_label),
         RecentActivity("smoke", "2026-12-18T20:00:00Z", previewCatalog()[1].display_label)),
-    8.6, 9, listOf(RatedCigar("variant-a", previewCatalog()[0].display_label, 9.2)))
+    86.0, 9, listOf(RatedCigar("variant-a", previewCatalog()[0].display_label, 92.0)))
 
 internal fun previewInventory() = HumidorState(catalog = previewCatalog(), catalogTotal = 2,
     inventory = listOf(
@@ -1261,9 +1389,48 @@ internal fun previewFallbackInventory() = previewInventory().copy(catalog = empt
 @Composable private fun PreviewJournalPhone() = HumidorSkin {
     JournalView(HumidorState(smokes = listOf(Smoke("smoke-one", "variant-a", "batch-one",
         "one", "Padrón 1964 Anniversary Maduro Robusto", "2026-12-20T19:00:00Z",
-        100, 8.5, "Cocoa and cedar with a gentle, creamy finish.", listOf("cocoa", "cedar"),
+        100, 85.25, 8.5, 8.0, 9.0, 7.5, 9.0, 8.5,
+        "Cocoa and cedar with a gentle, creamy finish.", listOf("cocoa", "cedar"),
         null, 6))), onAll = {}, onInspect = { _ -> }, onMore = {},
         onInventory = {}, onHistory = {})
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Journal · first use · phone",
+    widthDp = 412, heightDp = 915, showBackground = true)
+@Composable private fun PreviewJournalFirstUsePhone() = HumidorSkin {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        JournalView(HumidorState(), onAll = {}, onInspect = {}, onMore = {},
+            onInventory = {}, onHistory = {})
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Log smoke · blank · phone",
+    widthDp = 390, heightDp = 844, showBackground = true)
+@Composable private fun PreviewSmokeEditorBlankPhone() = HumidorSkin {
+    SmokeEditor(previewInventory().inventory.first(), pending = false, onSave = { _, _, _, _, _ -> })
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Log smoke · partial · phone",
+    widthDp = 390, heightDp = 844, showBackground = true)
+@Composable private fun PreviewSmokeEditorPartialPhone() = HumidorSkin {
+    SmokeEditor(previewInventory().inventory.first(), pending = false,
+        initialRatings = listOf(0, 15, -1, 7, -1, -1),
+        onSave = { _, _, _, _, _ -> })
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Log smoke · rated · tablet",
+    widthDp = 800, heightDp = 1100, showBackground = true)
+@androidx.compose.ui.tooling.preview.Preview(name = "Log smoke · rated · tablet · larger dark text",
+    widthDp = 800, heightDp = 1100, fontScale = 1.3f,
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable private fun PreviewSmokeEditorTablet() = HumidorSkin {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            SmokeEditor(previewInventory().inventory.first(), pending = false,
+                initialRatings = listOf(17, 16, 18, 15, 18, 17),
+                onSave = { _, _, _, _, _ -> })
+        }
+    }
 }
 
 @androidx.compose.ui.tooling.preview.Preview(name = "History · tablet",

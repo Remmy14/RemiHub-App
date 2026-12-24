@@ -623,15 +623,17 @@ class HumidorViewModel internal constructor(
         try { action() } finally { state.update { it.copy(busy = false) } }
     }
 
-    fun submitSmoke(placementId: String, smokedAt: String, rating: Double, tasting: String?,
+    fun submitSmoke(placementId: String, smokedAt: String, ratings: List<Int>, tasting: String?,
         flavors: List<String>, other: String?) {
         val owner = userId ?: return
         val ticket = generation
-        if (rating < 0 || rating > 10 || rating * 10 % 1 != 0.0) {
-            state.update { it.copy(error = "Rating must be from 0 to 10 in tenths.") }; return
+        if (!validRatings(ratings)) {
+            state.update { it.copy(error = "Rate all six categories from 0 to 10 in half steps.") }; return
         }
         val json = repository.smokeJson(SmokeInput(UUID.randomUUID().toString(), placementId,
-            smokedAt, rating, tasting, flavors, other))
+            smokedAt, ratings[0] / 2.0, ratings[1] / 2.0, ratings[2] / 2.0,
+            ratings[3] / 2.0, ratings[4] / 2.0, ratings[5] / 2.0,
+            tasting, flavors, other))
         if (!reserveNewSmoke(state)) return
         track(viewModelScope.launch {
             if (owner != userId || ticket != generation) return@launch
