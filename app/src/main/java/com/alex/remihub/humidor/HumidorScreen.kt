@@ -10,268 +10,582 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDate
 import java.time.LocalTime
 
-private val tabs = listOf("Dashboard", "Lookup", "Collection", "Inventory", "History", "Experiences", "Humidors")
+private enum class HumidorDestination(val label: String, val symbol: String) {
+    Home("Home", "H"), Collection("Collection", "◇"), Inventory("Inventory", "▤"),
+    Journal("Journal", "✦"), Lookup("Lookup", "⌕"), History("History", "◷"),
+    Locations("Humidors", "▣")
+}
+private val mainDestinations = listOf(HumidorDestination.Home, HumidorDestination.Collection,
+    HumidorDestination.Inventory, HumidorDestination.Journal)
+internal fun humidorCardColumns(width: Dp): Int = if (width >= 600.dp) 2 else 1
+internal fun shouldPromptStockAfterSave(editingId: String?): Boolean = editingId == null
+
+internal enum class HumidorEmptyAction { FindCigar, ClearFilters }
+internal data class HumidorEmptyPrompt(val message: String, val label: String,
+    val action: HumidorEmptyAction)
+
+internal fun collectionEmptyPrompt(state: HumidorState): HumidorEmptyPrompt? =
+    if (state.catalog.isEmpty() && !state.loading && state.error == null)
+        HumidorEmptyPrompt("No saved blends yet.", "Find a cigar", HumidorEmptyAction.FindCigar)
+    else null
+
+internal fun inventoryEmptyPrompt(state: HumidorState): HumidorEmptyPrompt? {
+    if (state.inventory.isNotEmpty() || state.loading || state.stockSyncing || state.error != null)
+        return null
+    return if (state.inventoryFilters != InventoryFilters())
+        HumidorEmptyPrompt("No stock matches these filters.", "Clear filters",
+            HumidorEmptyAction.ClearFilters)
+    else HumidorEmptyPrompt("No stock yet. Find a blend to add.", "Find a cigar",
+        HumidorEmptyAction.FindCigar)
+}
+internal fun visibleCatalogMatches(result: CatalogResult?): List<CatalogMatch> =
+    result?.matches.orEmpty().filter { it.provider != "elite" || it.simulated }
+
+internal fun lookupHasNoMatches(state: HumidorState): Boolean =
+    state.search != null && state.savedHits.isEmpty() && visibleCatalogMatches(state.search).isEmpty()
+
+private val ivory = Color(0xFFF7F4ED)
+private val forest = Color(0xFF193B32)
+private val green = Color(0xFF225B45)
+private val brass = Color(0xFF987341)
+private val brassInk = Color(0xFF795B33)
+private val warmCard = Color(0xFFFFFDFA)
+private val muted = Color(0xFF53675F)
+private val line = Color(0xFFD8D8C9)
+
+@Composable private fun HumidorSkin(content: @Composable () -> Unit) {
+    val parent = MaterialTheme.typography
+    val dark = isSystemInDarkTheme()
+    val colors = if (dark) darkColorScheme(
+        primary = Color(0xFFB7D6C3), onPrimary = Color(0xFF17372C),
+        background = Color(0xFF151E19), onBackground = Color(0xFFE8E8DC),
+        surface = Color(0xFF202B24), onSurface = Color(0xFFE8E8DC),
+        surfaceVariant = Color(0xFF2D3C32), onSurfaceVariant = Color(0xFFC0CDBF),
+        outline = Color(0xFFA99571), secondary = Color(0xFFD5BC8F))
+    else lightColorScheme(primary = green, onPrimary = Color.White,
+        background = ivory, onBackground = forest, surface = warmCard, onSurface = forest,
+        surfaceVariant = Color(0xFFEEE9DC), onSurfaceVariant = muted,
+        outline = brass, secondary = brassInk)
+    MaterialTheme(colorScheme = colors, typography = parent.copy(
+        headlineMedium = parent.headlineMedium.copy(fontFamily = FontFamily.Serif),
+        titleLarge = parent.titleLarge.copy(fontFamily = FontFamily.Serif),
+        titleMedium = parent.titleMedium.copy(fontFamily = FontFamily.Serif)), content = content)
+}
+
+@Composable private fun BandMark() {
+    Box(Modifier.size(width = 28.dp, height = 32.dp).border(1.dp,
+        MaterialTheme.colorScheme.secondary, RoundedCornerShape(10.dp))
+        .semantics { contentDescription = "Humidor monogram" }, contentAlignment = Alignment.Center) {
+        Text("H", style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.secondary)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun HumidorChrome(destination: HumidorDestination, inDetail: Boolean,
+    accessRevoked: Boolean, backToPrevious: Boolean, onBack: () -> Unit,
+    onRefresh: () -> Unit, onDestination: (HumidorDestination) -> Unit,
+    snackbarHostState: SnackbarHostState, content: @Composable (Boolean) -> Unit) {
+    BoxWithConstraints {
+        val tablet = humidorCardColumns(maxWidth) == 2
+        Scaffold(containerColor = MaterialTheme.colorScheme.background,
+            topBar = { TopAppBar(
+                title = { Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BandMark(); Text(if (inDetail) "Details" else if (destination == HumidorDestination.Home)
+                        "Humidor" else destination.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } },
+                navigationIcon = { TextButton(onClick = onBack, modifier = Modifier.semantics {
+                    contentDescription = if (backToPrevious) "Back to previous Humidor view" else "Back to RemiHub"
+                }) { Text("‹ Back") } },
+                actions = { if (!inDetail && !accessRevoked)
+                    TextButton(onClick = onRefresh) { Text("Refresh") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
+            bottomBar = { if (!tablet && !inDetail && !accessRevoked)
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    mainDestinations.forEach { item -> NavigationBarItem(
+                        selected = destination == item, onClick = { onDestination(item) },
+                        icon = { Text(item.symbol) }, label = { Text(item.label, maxLines = 1) },
+                        modifier = Modifier.semantics { contentDescription = "${item.label} destination" }) }
+                } },
+            snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
+            Row(Modifier.fillMaxSize().padding(padding).imePadding()) {
+                if (tablet && !inDetail && !accessRevoked)
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                        mainDestinations.forEach { item -> NavigationRailItem(
+                            selected = destination == item, onClick = { onDestination(item) },
+                            icon = { Text(item.symbol) }, label = { Text(item.label) },
+                            modifier = Modifier.semantics { contentDescription = "${item.label} destination" }) }
+                    }
+                content(tablet)
+            }
+        }
+    }
+}
+
+@Composable private fun HumidorSurface(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxWidth().widthIn(max = 1080.dp)) { content() }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = viewModel()) {
-    val state by model.state.collectAsState()
-    LaunchedEffect(userId) { model.bind(userId) }
-    DisposableEffect(userId) { onDispose { model.unbind(userId) } }
-    var tab by remember(userId) { mutableIntStateOf(0) }
-    var editingCigar by remember(userId) { mutableStateOf<Cigar?>(null) }
-    var newCigar by remember(userId) { mutableStateOf<CigarInput?>(null) }
-    var adding by remember(userId) { mutableStateOf<Cigar?>(null) }
-    var smoking by remember(userId) { mutableStateOf<Placement?>(null) }
-    var moving by remember(userId) { mutableStateOf<Pair<String, Placement>?>(null) }
-    var locationEditor by remember(userId) { mutableStateOf<Location?>(null) }
-    var createLocation by remember(userId) { mutableStateOf(false) }
-    var showFilters by remember(userId) { mutableStateOf(false) }
-    var abandonConfirm by remember(userId) { mutableStateOf(false) }
-    var photoPickScope by remember(userId) { mutableStateOf<Pair<String, String>?>(null) }
-    val snackbarHostState = remember(userId) { SnackbarHostState() }
-    val context = LocalContext.current
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val scope = photoPickScope
-        photoPickScope = null
-        if (uri != null && scope != null && scope.first == userId && state.accountId == userId &&
-            scope.second == state.selectedSmoke?.id &&
-            !state.accessRevoked) model.uploadPhoto(context.contentResolver, uri)
-    }
-    BackHandler(state.accountId == userId && (state.selectedSmoke != null || state.selectedCigar != null)) {
-        when { state.selectedSmoke != null -> model.closeSmoke(); else -> model.closeCigar() }
-    }
-    LaunchedEffect(state.confirmedSmoke?.id) {
-        if (state.accountId == userId) state.confirmedSmoke?.let {
-            model.inspectSmoke(it); model.clearConfirmedSmoke(); tab = 5
+    HumidorSkin {
+        val state by model.state.collectAsState()
+        LaunchedEffect(userId) { model.bind(userId) }
+        DisposableEffect(userId) { onDispose { model.unbind(userId) } }
+        val route = remember(userId) { mutableStateListOf(HumidorDestination.Home) }
+        val destination = route.last()
+        fun navigate(target: HumidorDestination) {
+            if (route.last() == HumidorDestination.Lookup && target != HumidorDestination.Lookup)
+                model.clearProvider()
+            val existing = route.indexOfLast { it == target }
+            if (existing >= 0) while (route.size > existing + 1) route.removeAt(route.lastIndex)
+            else route.add(target)
         }
-    }
-    LaunchedEffect(state.providerVariants, userId) {
-        val variant = providerVariantForReview(state.providerVariants,
-            model.state.value.providerVariants,
-            newCigar != null || editingCigar != null || tab != 1)
-        if (state.accountId == userId && model.state.value.accountId == userId && variant != null) {
-            newCigar = variant.input()
-            model.clearProvider()
+        val viewStates = rememberSaveableStateHolder()
+        var detailRequest by remember(userId) { mutableStateOf<String?>(null) }
+        fun openCigar(id: String) { detailRequest = id; model.inspectCigar(id) }
+        var editingCigar by remember(userId) { mutableStateOf<Cigar?>(null) }
+        var newCigar by remember(userId) { mutableStateOf<CigarInput?>(null) }
+        var adding by remember(userId) { mutableStateOf<Cigar?>(null) }
+        var smoking by remember(userId) { mutableStateOf<Placement?>(null) }
+        var moving by remember(userId) { mutableStateOf<Pair<String, Placement>?>(null) }
+        var locationEditor by remember(userId) { mutableStateOf<Location?>(null) }
+        var createLocation by remember(userId) { mutableStateOf(false) }
+        var showFilters by remember(userId) { mutableStateOf(false) }
+        var abandonConfirm by remember(userId) { mutableStateOf(false) }
+        var photoPickScope by remember(userId) { mutableStateOf<Pair<String, String>?>(null) }
+        val snackbarHostState = remember(userId) { SnackbarHostState() }
+        val context = LocalContext.current
+        val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            val scope = photoPickScope
+            photoPickScope = null
+            if (uri != null && scope != null && scope.first == userId && state.accountId == userId &&
+                scope.second == state.selectedSmoke?.id && !state.accessRevoked)
+                model.uploadPhoto(context.contentResolver, uri)
         }
-    }
-    LaunchedEffect(state.accessRevoked) {
-        if (state.accessRevoked) {
-            editingCigar = null; newCigar = null; adding = null; smoking = null
-            moving = null; locationEditor = null; createLocation = false
-            showFilters = false; abandonConfirm = false; photoPickScope = null
+        val dialogOpen = editingCigar != null || newCigar != null || adding != null || smoking != null ||
+            moving != null || locationEditor != null || createLocation || showFilters || abandonConfirm ||
+            state.providerVariants.size > 1
+        fun closeTop() {
+            when {
+                state.selectedSmoke != null -> model.closeSmoke()
+                detailRequest != null -> { detailRequest = null; model.closeCigar() }
+                route.size > 1 -> route.removeAt(route.lastIndex)
+                else -> onBack()
+            }
         }
-    }
-    LaunchedEffect(state.notice) {
-        state.notice?.let { snackbarHostState.showSnackbar(it); model.clearNotice() }
-    }
-    Scaffold(topBar = { TopAppBar(title = { Text("Humidor") },
-        navigationIcon = { TextButton(onClick = onBack) { Text("‹ Back") } },
-        actions = { TextButton(onClick = model::refresh) { Text("Refresh") } }) },
-        snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            if (state.accountId != userId) return@Column
+        BackHandler(state.accountId == userId && !dialogOpen &&
+            (state.selectedSmoke != null || detailRequest != null || route.size > 1)) { closeTop() }
+        LaunchedEffect(state.confirmedSmoke?.id) {
+            if (state.accountId == userId) state.confirmedSmoke?.let {
+                detailRequest = null; model.closeCigar(); navigate(HumidorDestination.Journal)
+                model.inspectSmoke(it); model.clearConfirmedSmoke()
+            }
+        }
+        LaunchedEffect(state.providerVariants, userId) {
+            val variant = providerVariantForReview(state.providerVariants,
+                model.state.value.providerVariants,
+                newCigar != null || editingCigar != null || destination != HumidorDestination.Lookup)
+            if (state.accountId == userId && model.state.value.accountId == userId && variant != null) {
+                newCigar = variant.input(); model.clearProvider()
+            }
+        }
+        LaunchedEffect(state.accessRevoked) {
             if (state.accessRevoked) {
-                Text("Humidor access is unavailable for this account.", Modifier.padding(16.dp))
-                TextButton(onClick = onBack) { Text("Back") }
-                return@Column
+                editingCigar = null; newCigar = null; adding = null; smoking = null
+                moving = null; locationEditor = null; createLocation = false; detailRequest = null
+                showFilters = false; abandonConfirm = false; photoPickScope = null
             }
-            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            state.error?.let { ErrorLine(it, model::refresh) }
-            if (state.pendingRestore) Text("Checking for a pending smoke…", Modifier.padding(8.dp))
-            if (state.pendingReadFailed) ElevatedCard(Modifier.fillMaxWidth().padding(8.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("A saved smoke could not be read. Resolve it before another submission.")
-                    Row { TextButton(onClick = model::restorePending) { Text("Retry restore") }
-                        TextButton(onClick = { abandonConfirm = true }) { Text("Start new smoke") } }
-                }
-            }
-            if (state.pendingJson != null) {
-                ElevatedCard(Modifier.fillMaxWidth().padding(8.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("Unconfirmed smoke", style = MaterialTheme.typography.titleMedium)
-                        Text("Retry the same saved request. It will not decrement stock twice.")
-                        Row {
-                            Button(onClick = model::retrySmoke, enabled = !state.smokeBusy && !state.pendingReadFailed && !state.pendingRestore) { Text("Retry smoke") }
-                            TextButton(onClick = { abandonConfirm = true }, enabled = !state.smokeBusy) { Text("Start new smoke") }
+        }
+        LaunchedEffect(state.notice) {
+            state.notice?.let { snackbarHostState.showSnackbar(it); model.clearNotice() }
+        }
+        val inDetail = state.selectedSmoke != null || detailRequest != null
+        HumidorChrome(destination, inDetail, state.accessRevoked, inDetail || route.size > 1,
+            ::closeTop, model::refresh, { navigate(it) }, snackbarHostState) { tablet ->
+                Column(Modifier.fillMaxSize()) {
+                        if (state.accountId != userId) return@Column
+                        if (state.accessRevoked) {
+                            EmptyMessage("Humidor access is unavailable for this account.", "Back", onBack)
+                            return@Column
+                        }
+                        if (state.loading || state.stockSyncing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        state.error?.let { ErrorLine(it, model::refresh) }
+                        if (state.pendingRestore) Text("Checking for a pending smoke…", Modifier.padding(12.dp))
+                        if (state.pendingReadFailed) PendingCard("A saved smoke could not be read.",
+                            "Retry restore", model::restorePending) { abandonConfirm = true }
+                        if (state.pendingJson != null) PendingCard(
+                            "Unconfirmed smoke · retrying keeps the same request and stock decrement.",
+                            "Retry smoke", model::retrySmoke) { abandonConfirm = true }
+                        HumidorSurface {
+                                when {
+                                    !inDetail && state.stockSyncing -> Box(Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center) { Text("Updating collection totals…") }
+                                    !inDetail && state.stockUnavailable -> EmptyMessage(
+                                        "Current stock totals are unavailable. Refresh to see the latest collection.",
+                                        "Refresh", model::refresh)
+                                    state.selectedSmoke != null -> SmokeDetail(state, model, onClose = ::closeTop,
+                                        onPick = {
+                                            photoPickScope = userId to state.selectedSmoke!!.id
+                                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        })
+                                    detailRequest != null -> {
+                                        if (state.selectedCigar == null) {
+                                            if (state.error != null) EmptyMessage("Blend details could not be loaded.",
+                                                "Retry details") { model.inspectCigar(detailRequest!!) }
+                                            else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                CircularProgressIndicator()
+                                            }
+                                        } else CigarDetail(state, model, onClose = ::closeTop,
+                                            onEdit = { editingCigar = it }, onAdd = { adding = it },
+                                            onExperiences = { id -> detailRequest = null; model.closeCigar()
+                                                model.filterSmokes(id); navigate(HumidorDestination.Journal) })
+                                    }
+                                    else -> viewStates.SaveableStateProvider("$userId-${destination.name}") {
+                                        when (destination) {
+                                        HumidorDestination.Home -> DashboardView(state,
+                                            onRetry = model::refresh,
+                                            onLookup = { navigate(HumidorDestination.Lookup) },
+                                            onInventory = { filter -> model.filterInventory(filter); navigate(HumidorDestination.Inventory) },
+                                            onJournal = { navigate(HumidorDestination.Journal) },
+                                            onHistory = { navigate(HumidorDestination.History) },
+                                            onLocations = { navigate(HumidorDestination.Locations) },
+                                            onCigar = ::openCigar)
+                                        HumidorDestination.Lookup -> LookupView(state, model, userId,
+                                            onManual = { model.clearProvider(); newCigar = CigarInput("", "") },
+                                            onSaved = { model.clearProvider(); openCigar(it.id) },
+                                            onAdd = { model.clearProvider(); adding = it })
+                                        HumidorDestination.Collection -> CollectionView(state,
+                                            onMore = model::moreCatalog,
+                                            onLookup = { navigate(HumidorDestination.Lookup) }, onSelect = ::openCigar,
+                                            tablet = tablet)
+                                        HumidorDestination.Inventory -> InventoryView(state, tablet,
+                                            onMore = model::moreInventory,
+                                            onFilter = { showFilters = true },
+                                            onClear = { model.filterInventory(InventoryFilters()) },
+                                            onLookup = { navigate(HumidorDestination.Lookup) },
+                                            onLocations = { navigate(HumidorDestination.Locations) },
+                                            onSelect = ::openCigar, onSmoke = { smoking = it },
+                                            onMove = { kind, place -> moving = kind to place })
+                                        HumidorDestination.Journal -> JournalView(state,
+                                            onAll = { model.filterSmokes(null) }, onInspect = model::inspectSmoke,
+                                            onMore = model::moreSmokes,
+                                            onInventory = { navigate(HumidorDestination.Inventory) },
+                                            onHistory = { navigate(HumidorDestination.History) })
+                                        HumidorDestination.History -> HistoryView(state, model::moreHistory)
+                                        HumidorDestination.Locations -> LocationsView(state, model,
+                                            onCreate = { createLocation = true }, onEdit = { locationEditor = it })
+                                        }
+                                    }
+                                }
                         }
                     }
-                }
+        }
+        if (!state.accessRevoked && state.accountId == userId) {
+            if (abandonConfirm) ConfirmDialog("Start a new smoke?",
+                "The previous request may already have succeeded. Check Journal before starting another smoke.",
+                onDismiss = { abandonConfirm = false }) { model.abandonSmoke(); abandonConfirm = false }
+            if (newCigar != null || editingCigar != null) CigarEditor(
+                initial = editingCigar?.input() ?: newCigar ?: CigarInput("", ""),
+                title = if (editingCigar != null) "Correct details" else "Save variant",
+                error = state.error, onDismiss = { newCigar = null; editingCigar = null },
+                onSave = { input -> model.saveCigar(input, editingCigar?.id) { saved ->
+                    val wasNew = shouldPromptStockAfterSave(editingCigar?.id)
+                    newCigar = null; editingCigar = null; openCigar(saved.id)
+                    if (wasNew) adding = saved
+                } })
+            if (state.providerVariants.size > 1) ProviderVariantChooser(state.providerVariants,
+                onDismiss = model::clearProvider) { variant ->
+                newCigar = variant.input(); model.clearProvider()
             }
-            if (state.selectedSmoke != null) {
-                SmokeDetail(state, model, onClose = model::closeSmoke,
-                    onPick = {
-                        photoPickScope = userId to state.selectedSmoke!!.id
-                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    })
-            } else if (state.selectedCigar != null && tab != 1) {
-                CigarDetail(state, model, onClose = model::closeCigar,
-                    onEdit = { editingCigar = it }, onAdd = { adding = it },
-                    onExperiences = { id -> model.closeCigar(); model.filterSmokes(id); tab = 5 })
-            } else {
-                ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
-                    tabs.forEachIndexed { index, label -> Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) }) }
-                }
-                when (tab) {
-                    0 -> DashboardTab(state, onLookup = { tab = 1 }, onInventory = { tab = 3 })
-                    1 -> LookupTab(state, model, userId, onManual = {
-                        model.clearProvider(); newCigar = CigarInput("", "")
-                    }, onSaved = {
-                        model.clearProvider(); model.inspectCigar(it.id); tab = 2
-                    }, onAdd = {
-                        model.clearProvider(); adding = it
-                    })
-                    2 -> CollectionTab(state, model, onSelect = model::inspectCigar)
-                    3 -> InventoryTab(state, model, onFilter = { showFilters = true },
-                        onAdd = { tab = 1 }, onSelect = model::inspectCigar,
-                        onSmoke = { smoking = it }, onMove = { kind, placement -> moving = kind to placement })
-                    4 -> HistoryTab(state, model)
-                    5 -> ExperiencesTab(state, model)
-                    6 -> LocationsTab(state, model, onCreate = { createLocation = true },
-                        onEdit = { locationEditor = it })
+            adding?.let { cigar -> AddDialog(cigar, state.locations, state.busy || state.stockSyncing,
+                state.error, onDismiss = { adding = null }, onManageLocations = {
+                    adding = null; detailRequest = null; model.closeCigar(); navigate(HumidorDestination.Locations)
+                }, onSave = { input -> model.add(input) {
+                    adding = null; detailRequest = null; model.closeCigar(); navigate(HumidorDestination.Inventory)
+                } }) }
+            smoking?.let { place -> SmokeDialog(place, !canStartSmoke(state),
+                onDismiss = { smoking = null }, onSave = { smokedAt, rating, tasting, flavors, other ->
+                    model.submitSmoke(place.id, smokedAt, rating, tasting, flavors, other); smoking = null
+                }) }
+            moving?.let { (kind, place) -> MovementDialog(kind, place, state.locations,
+                state.busy || state.stockSyncing, state.error,
+                onDismiss = { moving = null }, onSave = { quantity, occurredAt, destinationId, notes ->
+                    when (kind) {
+                        "remove" -> model.remove(MovementInput(place.id, quantity, occurredAt, notes)) { moving = null }
+                        "transfer" -> model.transfer(TransferInput(place.id, quantity, occurredAt, notes, destinationId!!)) { moving = null }
+                        else -> model.adjust(AdjustInput(place.id, quantity - place.quantity, occurredAt, notes.orEmpty())) { moving = null }
+                    }
+                }) }
+            if (createLocation || locationEditor != null) LocationDialog(locationEditor, state.error,
+                onDismiss = { createLocation = false; locationEditor = null },
+                onSave = { input -> model.saveLocation(input, locationEditor?.id) {
+                    createLocation = false; locationEditor = null
+                } })
+            if (showFilters) key(state.inventoryFilters) {
+                FilterDialog(state.inventoryFilters, state.locations,
+                    onDismiss = { showFilters = false }) {
+                    model.filterInventory(it)
+                    showFilters = false
                 }
             }
         }
-    }
-    if (!state.accessRevoked && state.accountId == userId) {
-    if (abandonConfirm) ConfirmDialog("Start a new smoke?",
-        "The previous request may already have succeeded. Check Experiences before starting another smoke.",
-        onDismiss = { abandonConfirm = false }) { model.abandonSmoke(); abandonConfirm = false }
-    if (newCigar != null || editingCigar != null) CigarEditor(
-        initial = editingCigar?.input() ?: newCigar ?: CigarInput("", ""),
-        title = if (editingCigar != null) "Correct variant" else "Save variant",
-        error = state.error,
-        onDismiss = { newCigar = null; editingCigar = null },
-        onSave = { input ->
-            model.saveCigar(input, editingCigar?.id) { saved ->
-                val wasNew = editingCigar == null
-                newCigar = null; editingCigar = null; model.inspectCigar(saved.id); tab = 2
-                if (wasNew) adding = saved
-            }
-        })
-    if (state.providerVariants.size > 1) ProviderVariantChooser(state.providerVariants,
-        onDismiss = model::clearProvider) { variant ->
-        newCigar = variant.input(); model.clearProvider()
-    }
-    adding?.let { cigar -> AddDialog(cigar, state.locations, state.busy, state.error,
-        onDismiss = { adding = null }, onSave = { input -> model.add(input) { adding = null; tab = 3 } }) }
-    smoking?.let { placement -> SmokeDialog(placement, !canStartSmoke(state),
-        onDismiss = { smoking = null }, onSave = { smokedAt, rating, tasting, flavors, other ->
-            model.submitSmoke(placement.id, smokedAt, rating, tasting, flavors, other); smoking = null
-        }) }
-    moving?.let { (kind, placement) -> MovementDialog(kind, placement, state.locations,
-        onDismiss = { moving = null }, onSave = { quantity, occurredAt, destination, notes ->
-            when (kind) {
-                "remove" -> model.remove(MovementInput(placement.id, quantity, occurredAt, notes))
-                "transfer" -> model.transfer(TransferInput(placement.id, quantity, occurredAt, notes, destination!!))
-                else -> model.adjust(AdjustInput(placement.id, quantity - placement.quantity, occurredAt, notes.orEmpty()))
-            }
-            moving = null
-        }) }
-    if (createLocation || locationEditor != null) LocationDialog(locationEditor, state.error,
-        onDismiss = { createLocation = false; locationEditor = null },
-        onSave = { input -> model.saveLocation(input, locationEditor?.id) {
-            createLocation = false; locationEditor = null
-        } })
-    if (showFilters) key(state.inventoryFilters) {
-        FilterDialog(state.inventoryFilters, state.locations, onDismiss = { showFilters = false }) {
-            model.filterInventory(it); showFilters = false
-        }
-    }
     }
 }
 
 @Composable private fun ErrorLine(message: String, retry: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(8.dp)) {
-        Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium)
         TextButton(onClick = retry) { Text("Retry") }
     }
 }
 
-@Composable private fun EmptyLine(message: String) { Text(message, Modifier.padding(20.dp)) }
+@Composable private fun EmptyMessage(message: String, action: String, onAction: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(message, style = MaterialTheme.typography.titleMedium)
+        Button(onClick = onAction) { Text(action) }
+    }
+}
 
-@Composable private fun DashboardTab(state: HumidorState, onLookup: () -> Unit, onInventory: () -> Unit) {
-    val data = state.dashboard
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
+@Composable private fun EmptyLine(message: String) {
+    Text(message, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable private fun PendingCard(message: String, action: String,
+    onAction: () -> Unit, onNew: () -> Unit) {
+    ElevatedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(message, style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onLookup) { Text("Find or add") }
-                OutlinedButton(onClick = onInventory) { Text("Log a smoke") }
+                TextButton(onClick = onAction) { Text(action) }
+                TextButton(onClick = onNew) { Text("Start new smoke") }
             }
-        }
-        if (data == null) item { EmptyLine("Dashboard unavailable. Retry to load it.") }
-        else {
-            item { Text("${data.total} cigars · ${data.resting_180_days} resting 180+ days", style = MaterialTheme.typography.titleLarge) }
-            item { Text("${data.smoke_count} smokes · Average ${data.personal_rating?.toString() ?: "—"}/10") }
-            item { Text("Humidors", style = MaterialTheme.typography.titleMedium) }
-            items(data.locations) { Text("${it.name}${if (it.travel) " · travel" else ""}: ${it.total}") }
-            item { Text("Recent activity", style = MaterialTheme.typography.titleMedium) }
-            if (data.recent.isEmpty()) item { EmptyLine("No acquisitions or smokes yet.") }
-            items(data.recent) { Text("${it.kind}: ${it.display_label} · ${friendlyTimestamp(it.occurred_at)}") }
-            item { Text("Highest rated", style = MaterialTheme.typography.titleMedium) }
-            items(data.highest_rated) { Text("${it.display_label} · ${it.rating}/10") }
         }
     }
 }
 
-@Composable private fun LookupTab(state: HumidorState, model: HumidorViewModel, userId: String,
-    onManual: () -> Unit,
-    onSaved: (Cigar) -> Unit, onAdd: (Cigar) -> Unit) {
-    var query by remember(userId) { mutableStateOf("") }
-    val context = LocalContext.current
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+@Composable private fun SectionTitle(title: String, action: String? = null, onAction: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title, style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.weight(1f, fill = false))
+        if (action != null) TextButton(onClick = onAction) { Text(action) }
+    }
+}
+
+@Composable private fun CardSurface(modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit) {
+    OutlinedCard(modifier, shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(1.dp,
+            if (isSystemInDarkTheme()) MaterialTheme.colorScheme.outline else line), content = content)
+}
+
+@Composable private fun Identity(brand: String?, title: String, shape: String?, count: Int? = null,
+    titleMaxLines: Int = 2) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top) {
+        BandMark()
+        Column(Modifier.weight(1f)) {
+            if (!brand.isNullOrBlank()) Text(brand.uppercase(), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary)
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = titleMaxLines,
+                overflow = TextOverflow.Ellipsis)
+            if (!shape.isNullOrBlank()) Text(shape, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (count != null) Surface(shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant) {
+            Text("$count in stock", Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
+                .semantics { contentDescription = "$count cigars in stock" },
+                style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable private fun MetricCard(label: String, value: String, hint: String, onClick: () -> Unit,
+    modifier: Modifier = Modifier) {
+    CardSurface(modifier.clickable(onClick = onClick).semantics { contentDescription = "$label: $value. $hint" }) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.headlineMedium)
+            Text(hint, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable private fun DashboardView(state: HumidorState, onRetry: () -> Unit, onLookup: () -> Unit,
+    onInventory: (InventoryFilters) -> Unit, onJournal: () -> Unit, onHistory: () -> Unit,
+    onLocations: () -> Unit, onCigar: (String) -> Unit) {
+    val data = state.dashboard
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            OutlinedTextField(query, { query = it.take(100) }, label = { Text("Cigar name, brand, or vitola") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Row { Button(onClick = { model.search(query) }, enabled = query.trim().length in 2..100 && !state.searchBusy) { Text("Search") }
-                TextButton(onClick = onManual) { Text("Manual entry") } }
-        }
-        if (state.searchBusy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        if (state.search?.errors?.isNotEmpty() == true) item {
-            Text("Some catalog sources could not respond. Available results and saved cigars are shown.",
-                color = MaterialTheme.colorScheme.error)
-        }
-        if (state.search != null && state.savedHits.isEmpty() && state.search.matches.isEmpty())
-            item { EmptyLine("No matches. You can add a cigar manually.") }
-        if (state.savedHits.isNotEmpty()) item { Text("Saved variants", style = MaterialTheme.typography.titleMedium) }
-        items(state.savedHits, key = { "saved-${it.id}" }) { cigar ->
-            ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-                Text(cigar.display_label, style = MaterialTheme.typography.titleSmall)
-                Text("${cigar.total} in collection")
-                Row { TextButton(onClick = { onSaved(cigar) }) { Text("Details") }
-                    TextButton(onClick = { onAdd(cigar) }) { Text("Add stock") } }
-            } }
-        }
-        if (state.search != null && state.savedHits.size < state.savedTotal)
-            item { TextButton(onClick = model::moreSavedHits) { Text("Load more saved variants") } }
-        if (state.search?.matches?.isNotEmpty() == true) item { Text("Catalog matches", style = MaterialTheme.typography.titleMedium) }
-        items(state.search?.matches.orEmpty()) { match ->
-            ElevatedCard(Modifier.fillMaxWidth().clickable { model.provider(match) }) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(match.label)
-                    Text(if (match.provider == "cigar_shelf") "The Cigar Shelf · CC BY 4.0" else "Elite simulation")
-                    TextButton(onClick = { model.provider(match) }) { Text("Choose variant") }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Your collection", style = MaterialTheme.typography.headlineMedium)
+                Text("A quiet place for stock and tasting notes.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onLookup) { Text("Find or add") }
+                    OutlinedButton(onClick = { onInventory(InventoryFilters()) }) { Text("Log a smoke") }
                 }
             }
         }
-        if (state.search?.more?.values?.any { it.more } == true) item { Text("The provider has more matches. Narrow the search to find a variant.") }
+        if (data == null && state.loading) item {
+            Text("Loading your overview…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        else if (data == null) item { EmptyMessage("Your overview is unavailable.", "Retry", onRetry) }
+        else {
+            item {
+                BoxWithConstraints { if (maxWidth >= 640.dp) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricCard("In stock", data.total.toString(), "Open Inventory", { onInventory(InventoryFilters()) }, Modifier.weight(1f))
+                    MetricCard("Resting 180+ days", data.resting_180_days.toString(), "View aged stock",
+                        { onInventory(InventoryFilters(minRestDays = 180)) }, Modifier.weight(1f))
+                    MetricCard("Tastings", data.smoke_count.toString(), "Open Journal", onJournal, Modifier.weight(1f))
+                } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricCard("In stock", data.total.toString(), "Open Inventory", { onInventory(InventoryFilters()) }, Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MetricCard("Resting 180+ days", data.resting_180_days.toString(), "View aged stock",
+                            { onInventory(InventoryFilters(minRestDays = 180)) }, Modifier.weight(1f))
+                        MetricCard("Tastings", data.smoke_count.toString(), "Open Journal", onJournal, Modifier.weight(1f))
+                    }
+                } }
+            }
+            item { SectionTitle("Humidors", "Manage", onLocations) }
+            if (data.locations.isEmpty()) item { EmptyMessage("No humidor yet. Add one to store cigars.", "Manage humidors", onLocations) }
+            items(data.locations, key = Location::id) { location ->
+                CardSurface(Modifier.fillMaxWidth().clickable {
+                    onInventory(InventoryFilters(locationId = location.id))
+                }) { Row(Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(location.name + if (location.travel) " · travel" else "",
+                        modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text("${location.total}", style = MaterialTheme.typography.titleMedium)
+                } }
+            }
+            item { SectionTitle("Recent activity", "History", onHistory) }
+            if (data.recent.isEmpty()) item { Text("Acquisitions and smokes will appear here.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(data.recent) { event -> CardSurface(Modifier.fillMaxWidth().clickable(onClick = onHistory)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("${event.kind.replaceFirstChar(Char::uppercase)} · ${event.display_label}",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Text(friendlyTimestamp(event.occurred_at), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } }
+            item { SectionTitle("Highest rated", "Journal", onJournal) }
+            item { Text("Average rating ${data.personal_rating?.let { "$it/10" } ?: "—"}",
+                color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (data.highest_rated.isEmpty()) item { Text("Your ratings will appear after a tasting.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(data.highest_rated, key = RatedCigar::id) { cigar -> CardSurface(
+                Modifier.fillMaxWidth().clickable { onCigar(cigar.id) }) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(cigar.display_label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text("${cigar.rating}/10", color = MaterialTheme.colorScheme.secondary)
+                }
+            } }
+        }
+    }
+}
+
+@Composable private fun LookupView(state: HumidorState, model: HumidorViewModel, userId: String,
+    onManual: () -> Unit, onSaved: (Cigar) -> Unit, onAdd: (Cigar) -> Unit) {
+    var query by rememberSaveable(userId) { mutableStateOf("") }
+    val context = LocalContext.current
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { SectionTitle("Find a cigar") }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(query, { query = it.take(100) }, label = { Text("Brand, line or name") },
+                    supportingText = { Text("Choose vitola and size from results.") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { model.search(query) }, enabled = query.trim().length in 2..100 && !state.searchBusy) { Text("Search") }
+                    TextButton(onClick = onManual) { Text("Manual entry") }
+                }
+            }
+        }
+        if (state.searchBusy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if (state.search?.errors?.isNotEmpty() == true) item {
+            Text("Some catalog sources are unavailable. Saved cigars remain available.",
+                color = MaterialTheme.colorScheme.error)
+        }
+        val visibleMatches = visibleCatalogMatches(state.search)
+        if (lookupHasNoMatches(state)) item {
+            EmptyMessage("No matches for “${state.searchQuery}”.", "Clear search") {
+                query = ""; model.search("")
+            }
+        }
+        if (state.savedHits.isNotEmpty()) item { SectionTitle("Saved variants") }
+        items(state.savedHits, key = { "saved-${it.id}" }) { cigar ->
+            CardSurface(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) {
+                Identity(cigar.brand, listOfNotNull(cigar.line, cigar.name).joinToString(" "),
+                    cigarShape(cigar), if (state.stockSyncing) null else cigar.total)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onSaved(cigar) }) { Text("View details") }
+                    TextButton(onClick = { onAdd(cigar) }) { Text("Add stock") }
+                }
+            } }
+        }
+        if (canLoadMore(state.savedHits.size, state.savedTotal)) item {
+            TextButton(onClick = model::moreSavedHits) { Text("Load more saved variants") }
+        }
+        if (visibleMatches.isNotEmpty()) item { SectionTitle("Catalog matches") }
+        items(visibleMatches, key = { "${it.provider}-${it.source_id}" }) { match ->
+            CardSurface(Modifier.fillMaxWidth().clickable { model.provider(match) }) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(match.label, style = MaterialTheme.typography.titleMedium)
+                    Text(if (match.provider == "cigar_shelf") "The Cigar Shelf · CC BY 4.0${if (match.simulated) " · QA simulation" else ""}"
+                        else "Elite Cigar Library · QA simulation", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { model.provider(match) }) { Text("Review variant") }
+                }
+            }
+        }
+        if (state.search?.more?.values?.any { it.more } == true) item {
+            Text("More provider matches exist. Narrow your search to find the exact variant.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         item { Row {
             TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW,
                 Uri.parse("https://www.thecigarshelf.com/"))) }) { Text("The Cigar Shelf") }
@@ -284,104 +598,217 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
 @Composable private fun ProviderVariantChooser(variants: List<ProviderVariant>,
     onDismiss: () -> Unit, onVariant: (ProviderVariant) -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Choose exact variant") },
-        text = { LazyColumn(Modifier.heightIn(max = 460.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(variants) { variant ->
-                ElevatedCard(Modifier.fillMaxWidth().clickable { onVariant(variant) }) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(variant.display_label ?: "${variant.brand} ${variant.line.orEmpty()} ${variant.name}")
-                        Text(variantDescription(variant))
-                        if (variant.provider == "cigar_shelf") Text("The Cigar Shelf · CC BY 4.0")
-                        TextButton(onClick = { onVariant(variant) }) { Text("Review this variant") }
-                    }
+        text = { LazyColumn(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(variants) { variant -> CardSurface(Modifier.fillMaxWidth().clickable { onVariant(variant) }) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(variant.display_label ?: "${variant.brand} ${variant.line.orEmpty()} ${variant.name}",
+                        style = MaterialTheme.typography.titleMedium)
+                    Text(variantDescription(variant))
+                    if (variant.provider == "cigar_shelf") Text("The Cigar Shelf · CC BY 4.0")
+                    TextButton(onClick = { onVariant(variant) }) { Text("Review this variant") }
                 }
-            }
+            } }
         } }, confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
-@Composable private fun CollectionTab(state: HumidorState, model: HumidorViewModel, onSelect: (String) -> Unit) {
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (state.catalog.isEmpty()) item { EmptyLine("No saved cigars. Use Lookup to save a variant.") }
-        items(state.catalog, key = Cigar::id) { cigar ->
-            ElevatedCard(Modifier.fillMaxWidth().clickable { onSelect(cigar.id) }) {
-                Column(Modifier.padding(12.dp)) { Text(cigar.display_label); Text("${cigar.total} in stock") }
-            }
-        }
-        if (canLoadMore(state.catalog.size, state.catalogTotal)) item { TextButton(onClick = model::moreCatalog) { Text("Load more") } }
-    }
+internal fun cigarShape(cigar: Cigar): String = listOfNotNull(cigar.vitola?.takeIf(String::isNotBlank),
+    cigar.length?.takeIf(String::isNotBlank), cigar.ring?.let { "$it ring" }).joinToString(" · ")
+
+internal data class InventoryIdentity(val brand: String?, val title: String,
+    val secondary: String, val titleMaxLines: Int)
+
+internal fun inventoryIdentity(placements: List<Placement>, cigar: Cigar?): InventoryIdentity {
+    val locations = placements.map(Placement::location_name).distinct().joinToString(" · ")
+    return if (cigar == null) InventoryIdentity(null, placements.first().display_label,
+        locations, Int.MAX_VALUE)
+    else InventoryIdentity(cigar.brand, listOfNotNull(cigar.line, cigar.name).joinToString(" "),
+        listOf(cigarShape(cigar), locations).filter(String::isNotBlank).joinToString(" · "), 2)
 }
 
-@Composable private fun InventoryTab(state: HumidorState, model: HumidorViewModel,
-    onFilter: () -> Unit, onAdd: () -> Unit, onSelect: (String) -> Unit,
-    onSmoke: (Placement) -> Unit, onMove: (String, Placement) -> Unit) {
-    val groups = groupedInventory(state.inventory)
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Row { Button(onClick = onAdd) { Text("Add stock") }; TextButton(onClick = onFilter) { Text("Filters") } } }
-        if (groups.isEmpty()) item { EmptyLine("No placements match these filters.") }
-        groups.forEach { (cigarId, placements) ->
-            item { TextButton(onClick = { onSelect(cigarId) }) { Text("${placements.first().display_label} · ${placements.first().variant_total}") } }
-            items(placements, key = Placement::id) { place ->
-                ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-                    Text("${place.quantity} in ${place.location_name} · batch ${place.original_count} original")
-                    Text("Acquired ${friendlyDate(place.acquired_on)} · placed ${friendlyTimestamp(place.placed_at)}")
-                    Text("${place.age_days} days old · ${place.rest_days} days resting")
-                    Row { TextButton(onClick = { onSmoke(place) }) { Text("Smoke") }
-                        TextButton(onClick = { onMove("transfer", place) }) { Text("Transfer") } }
-                    Row { TextButton(onClick = { onMove("remove", place) }) { Text("Remove") }
-                        TextButton(onClick = { onMove("adjust", place) }) { Text("Adjust") } }
-                } }
-            }
-        }
-        if (canLoadMore(state.inventory.size, state.inventoryTotal)) item { TextButton(onClick = model::moreInventory) { Text("Load more placements") } }
-    }
-}
-
-@Composable private fun HistoryTab(state: HumidorState, model: HumidorViewModel) {
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (state.history.isEmpty()) item { EmptyLine("No stock history yet.") }
-        items(state.history, key = StockEvent::id) { event ->
-            ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-                Text("${event.kind} · ${event.quantity} · ${event.display_label}")
-                Text("${friendlyTimestamp(event.occurred_at)} ${event.from_location.orEmpty()} ${event.to_location?.let { "→ $it" }.orEmpty()}")
-                event.notes?.let { Text(it) }
+@Composable private fun CollectionView(state: HumidorState, onMore: () -> Unit,
+    onLookup: () -> Unit, onSelect: (String) -> Unit, tablet: Boolean) {
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { SectionTitle("Saved blends", "Find or add", onLookup) }
+        collectionEmptyPrompt(state)?.let { prompt -> item {
+            EmptyMessage(prompt.message, prompt.label, onLookup)
+        } }
+        val rows = if (tablet) state.catalog.chunked(2) else state.catalog.map(::listOf)
+        items(rows) { row -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            row.forEach { cigar -> CardSurface(Modifier.weight(1f).clickable { onSelect(cigar.id) }) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Identity(cigar.brand, listOfNotNull(cigar.line, cigar.name).joinToString(" "),
+                        cigarShape(cigar), if (state.stockSyncing) null else cigar.total)
+                    Text("View details", color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelMedium)
+                }
             } }
+            if (row.size == 1 && tablet) Spacer(Modifier.weight(1f))
+        } }
+        if (canLoadMore(state.catalog.size, state.catalogTotal)) item {
+            TextButton(onClick = onMore) { Text("Load more blends") }
         }
-        if (canLoadMore(state.history.size, state.historyTotal)) item { TextButton(onClick = model::moreHistory) { Text("Older history") } }
     }
 }
 
-@Composable private fun ExperiencesTab(state: HumidorState, model: HumidorViewModel) {
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { TextButton(onClick = { model.filterSmokes(null) }) { Text("All experiences") } }
-        if (state.smokes.isEmpty()) item { EmptyLine("No smokes recorded yet.") }
-        items(state.smokes, key = Smoke::id) { smoke ->
-            ElevatedCard(Modifier.fillMaxWidth().clickable { model.inspectSmoke(smoke) }) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(smoke.display_label)
-                    Text("${smoke.rating}/10 · ${smoke.age_days_at_smoking} days old when smoked · ${friendlyTimestamp(smoke.smoked_at)}")
-                    smoke.tasting_notes?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+@Composable private fun InventoryGroupCard(placements: List<Placement>, cigar: Cigar?,
+    onSelect: (String) -> Unit, onSmoke: (Placement) -> Unit,
+    onMove: (String, Placement) -> Unit, syncing: Boolean, actionsDisabled: Boolean,
+    modifier: Modifier = Modifier) {
+    val first = placements.first()
+    val identity = inventoryIdentity(placements, cigar)
+    var expanded by remember(first.cigar_id) { mutableStateOf(false) }
+    CardSurface(modifier) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Identity(identity.brand, identity.title, identity.secondary,
+            if (syncing) null else first.variant_total, identity.titleMaxLines)
+        if (placements.size == 1) {
+            Text("${first.quantity} from batch of ${first.original_count} · ${first.age_days} days old · ${first.rest_days} days resting",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onSmoke(first) }, enabled = !actionsDisabled) { Text("Log smoke") }
+                TextButton(onClick = { expanded = !expanded }, enabled = !actionsDisabled) { Text("Stock actions") }
+            }
+        } else {
+            Text("${placements.size} stock placements · choose a source batch to log or move stock",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = { expanded = !expanded }, enabled = !actionsDisabled) {
+                Text(if (expanded) "Hide placements" else "Choose stock")
+            }
+        }
+        if (expanded) placements.forEach { place ->
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("${place.quantity} in ${place.location_name} · batch ${place.original_count} original",
+                    style = MaterialTheme.typography.bodyMedium)
+                Text("Acquired ${friendlyDate(place.acquired_on)} · placed ${friendlyTimestamp(place.placed_at)}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${place.age_days} days old · ${place.rest_days} days resting",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (placements.size > 1) TextButton(onClick = { onSmoke(place) }, enabled = !actionsDisabled) { Text("Log smoke") }
+                    var menu by remember(place.id) { mutableStateOf(false) }
+                    Box {
+                        TextButton(onClick = { menu = true }, enabled = !actionsDisabled) { Text("Manage stock") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            listOf("transfer" to "Transfer", "remove" to "Remove", "adjust" to "Adjust count").forEach { (kind, label) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; onMove(kind, place) })
+                            }
+                        }
+                    }
                 }
             }
         }
-        if (canLoadMore(state.smokes.size, state.smokesTotal)) item { TextButton(onClick = model::moreSmokes) { Text("Older experiences") } }
+        TextButton(onClick = { onSelect(first.cigar_id) }) { Text("Full blend details and batches") }
+    } }
+}
+
+@Composable private fun InventoryView(state: HumidorState, tablet: Boolean, onMore: () -> Unit,
+    onFilter: () -> Unit, onClear: () -> Unit, onLookup: () -> Unit, onLocations: () -> Unit,
+    onSelect: (String) -> Unit, onSmoke: (Placement) -> Unit,
+    onMove: (String, Placement) -> Unit) {
+    val groups = groupedInventory(state.inventory).values.toList()
+    val filtered = state.inventoryFilters != InventoryFilters()
+    val actionsDisabled = state.stockSyncing || state.busy || state.pendingRestore ||
+        state.pendingReadFailed || state.pendingJson != null || state.smokeBusy
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { SectionTitle("In stock", "Manage humidors", onLocations) }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onLookup) { Text("Add stock") }
+            OutlinedButton(onClick = onFilter) { Text("Filters") }
+            if (filtered) TextButton(onClick = onClear) { Text("Clear") }
+        } }
+        if (filtered) item { Text("Filtered stock · ${state.inventoryFilters.q.ifBlank { "selected criteria" }}",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        inventoryEmptyPrompt(state)?.let { prompt -> item {
+            EmptyMessage(prompt.message, prompt.label,
+                if (prompt.action == HumidorEmptyAction.ClearFilters) onClear else onLookup)
+        } }
+        val rows = if (tablet) groups.chunked(2) else groups.map(::listOf)
+        items(rows) { row -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top) {
+            row.forEach { places -> InventoryGroupCard(places,
+                state.catalog.firstOrNull { it.id == places.first().cigar_id }, onSelect, onSmoke, onMove,
+                state.stockSyncing, actionsDisabled, Modifier.weight(1f)) }
+            if (row.size == 1 && tablet) Spacer(Modifier.weight(1f))
+        } }
+        if (canLoadMore(state.inventory.size, state.inventoryTotal)) item {
+            TextButton(onClick = onMore) { Text("Load more stock") }
+        }
     }
 }
 
-@Composable private fun LocationsTab(state: HumidorState, model: HumidorViewModel,
-    onCreate: () -> Unit, onEdit: (Location) -> Unit) {
-    var archive by remember { mutableStateOf<Location?>(null) }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Button(onClick = onCreate) { Text("New humidor") } }
-        if (state.locations.isEmpty()) item { EmptyLine("Add a humidor to store cigars.") }
-        items(state.locations, key = Location::id) { location ->
-            ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-                Text("${location.name}${if (location.travel) " · travel" else ""}")
-                Text("${location.total} cigars")
-                location.notes?.let { Text(it) }
-                Row { TextButton(onClick = { onEdit(location) }) { Text("Edit") }
-                    if (location.total == 0) TextButton(onClick = { archive = location }) { Text("Archive") } }
+@Composable private fun HistoryView(state: HumidorState, onMore: () -> Unit) {
+    val groups = state.history.groupBy { friendlyTimestamp(it.occurred_at).substringBefore(" · ") }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { SectionTitle("Stock history") }
+        if (state.history.isEmpty() && !state.loading && state.error == null) item {
+            Text("Acquisitions and stock changes will appear here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        groups.forEach { (day, events) ->
+            item { Text(day, style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.secondary) }
+            items(events, key = StockEvent::id) { event -> CardSurface(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("${event.kind.replaceFirstChar(Char::uppercase)} · ${event.quantity} · ${event.display_label}",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Text(listOfNotNull(event.from_location, event.to_location?.let { "→ $it" })
+                        .joinToString(" ").ifBlank { "Stock event" } + " · " +
+                        friendlyTimestamp(event.occurred_at).substringAfter(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    event.notes?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
             } }
         }
+        if (canLoadMore(state.history.size, state.historyTotal)) item {
+            TextButton(onClick = onMore) { Text("Older history") }
+        }
+    }
+}
+
+@Composable private fun JournalView(state: HumidorState, onAll: () -> Unit,
+    onInspect: (Smoke) -> Unit, onMore: () -> Unit,
+    onInventory: () -> Unit, onHistory: () -> Unit) {
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { SectionTitle("Tasting journal", "Stock history", onHistory) }
+        item { TextButton(onClick = onAll) { Text("All tastings") } }
+        if (state.smokes.isEmpty() && !state.loading && state.error == null) item {
+            EmptyMessage("No tastings yet. Choose stock to log your first smoke.", "Log a smoke", onInventory)
+        }
+        items(state.smokes, key = Smoke::id) { smoke -> CardSurface(
+            Modifier.fillMaxWidth().clickable { onInspect(smoke) }) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text(smoke.tasting_notes?.takeIf(String::isNotBlank) ?: "Tasting notes not added",
+                    style = MaterialTheme.typography.titleMedium, maxLines = 3,
+                    overflow = TextOverflow.Ellipsis)
+                Text("${smoke.rating}/10 · ${smoke.display_label}", style = MaterialTheme.typography.bodyMedium)
+                Text("${friendlyTimestamp(smoke.smoked_at)} · ${smoke.age_days_at_smoking} days old",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } }
+        if (canLoadMore(state.smokes.size, state.smokesTotal)) item {
+            TextButton(onClick = onMore) { Text("Older tastings") }
+        }
+    }
+}
+
+@Composable private fun LocationsView(state: HumidorState, model: HumidorViewModel,
+    onCreate: () -> Unit, onEdit: (Location) -> Unit) {
+    var archive by remember { mutableStateOf<Location?>(null) }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { SectionTitle("Manage humidors", "New humidor", onCreate) }
+        if (state.locations.isEmpty() && !state.loading && state.error == null) item {
+            EmptyMessage("Add a home or travel humidor before storing cigars.", "New humidor", onCreate)
+        }
+        items(state.locations, key = Location::id) { location -> CardSurface(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp)) {
+                Identity(null, location.name, if (location.travel) "Travel humidor" else "Home humidor", location.total)
+                location.notes?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Row { TextButton(onClick = { onEdit(location) }) { Text("Edit") }
+                    if (location.total == 0) TextButton(onClick = { archive = location }) { Text("Archive") } }
+            }
+        } }
     }
     archive?.let { target -> ConfirmDialog("Archive ${target.name}?", "History will remain available.",
         onDismiss = { archive = null }) { model.archiveLocation(target.id); archive = null } }
@@ -392,10 +819,21 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
     onExperiences: (String) -> Unit) {
     val cigar = state.selectedCigar ?: return
     val context = LocalContext.current
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { TextButton(onClick = onClose) { Text("‹ Collection") } }
-        item { Text(cigar.display_label, style = MaterialTheme.typography.titleLarge) }
-        item { Text("${cigar.total} in stock · ${cigar.strength.orEmpty()} · ${cigar.flavors.joinToString()}") }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { TextButton(onClick = onClose) { Text("‹ Previous view") } }
+        item { Identity(cigar.brand, listOfNotNull(cigar.line, cigar.name).joinToString(" "),
+            cigarShape(cigar), if (state.stockSyncing || state.stockUnavailable) null else cigar.total) }
+        item { CardSurface(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Blend details", style = MaterialTheme.typography.titleMedium)
+            listOfNotNull(cigar.strength?.let { "Strength · $it" },
+                cigar.wrapper?.let { "Wrapper · $it" }, cigar.binder?.let { "Binder · $it" },
+                cigar.filler?.let { "Filler · $it" }, cigar.origin?.let { "Origin · $it" },
+                cigar.flavors.takeIf { it.isNotEmpty() }?.let { "Flavors · ${it.joinToString()}" })
+                .forEach { Text(it, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (cigar.source_edited) Text("Source details edited", style = MaterialTheme.typography.bodySmall)
+        } } }
         if (cigar.provider == "cigar_shelf") item { Row {
             TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW,
                 Uri.parse(cigar.source_url ?: "https://www.thecigarshelf.com/"))) }) { Text("The Cigar Shelf") }
@@ -404,14 +842,15 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
         } }
         item { Column {
             Row { Button(onClick = { onAdd(cigar) }) { Text("Add stock") }
-                TextButton(onClick = { onEdit(cigar) }) { Text("Correct details") } }
-            TextButton(onClick = { onExperiences(cigar.id) }) { Text("Experiences") }
+                TextButton(onClick = { onExperiences(cigar.id) }) { Text("Tastings") } }
+            TextButton(onClick = { onEdit(cigar) }) { Text("Correct saved details") }
         } }
-        item { Text("Batches", style = MaterialTheme.typography.titleMedium) }
+        item { SectionTitle("Source batches") }
         if (state.batches.isEmpty()) item { EmptyLine("No acquisitions yet. Past experiences remain available.") }
         items(state.batches, key = Batch::id) { batch ->
-            ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-                Text("${friendlyDate(batch.acquired_on)} · ${batch.remaining_count} remaining of ${batch.original_count}")
+            CardSurface(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) {
+                Text("${batch.remaining_count} remaining of ${batch.original_count}", style = MaterialTheme.typography.titleMedium)
+                Text("Acquired ${friendlyDate(batch.acquired_on)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 batch.notes?.let { Text(it) }
                 TextButton(onClick = { model.inspectBatch(batch.id) }) { Text("Placement history") }
                 state.batchPlacements[batch.id]?.forEach { placement ->
@@ -427,11 +866,13 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
     val smoke = state.selectedSmoke ?: return
     var selected by remember(smoke.id) { mutableStateOf<String?>(null) }
     var deleting by remember(smoke.id) { mutableStateOf<String?>(null) }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { TextButton(onClick = onClose) { Text("‹ Experiences") } }
-        item { Text(smoke.display_label, style = MaterialTheme.typography.titleLarge) }
-        item { Text("${smoke.rating}/10 · ${smoke.age_days_at_smoking} days old when smoked · ${friendlyTimestamp(smoke.smoked_at)}") }
-        smoke.tasting_notes?.let { item { Text("Tasting: $it") } }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { TextButton(onClick = onClose) { Text("‹ Journal") } }
+        item { Text(smoke.tasting_notes?.takeIf(String::isNotBlank) ?: "Tasting notes not added",
+            style = MaterialTheme.typography.titleLarge) }
+        item { Text("${smoke.rating}/10 · ${smoke.display_label}", style = MaterialTheme.typography.titleMedium) }
+        item { Text("${smoke.age_days_at_smoking} days old when smoked · ${friendlyTimestamp(smoke.smoked_at)}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (smoke.flavors.isNotEmpty()) item { Text("Flavors: ${smoke.flavors.joinToString()}") }
         smoke.other_notes?.let { item { Text("Notes: $it") } }
         item { Row { Button(onClick = onPick, enabled = state.photos.size < 5) { Text("Add photo") }
@@ -476,8 +917,12 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
-@Composable private fun Input(label: String, value: String, update: (String) -> Unit) {
-    OutlinedTextField(value, update, label = { Text(label) }, modifier = Modifier.fillMaxWidth())
+@Composable private fun Input(label: String, value: String, multiline: Boolean = false,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    update: (String) -> Unit) {
+    OutlinedTextField(value, update, label = { Text(label) }, modifier = Modifier.fillMaxWidth(),
+        singleLine = !multiline, minLines = if (multiline) 3 else 1,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType))
 }
 
 @Composable private fun DateChoice(label: String, date: LocalDate, onChange: (LocalDate) -> Unit) {
@@ -517,16 +962,26 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
     var strength by remember(initial) { mutableStateOf(initial.strength.orEmpty()) }
     var flavors by remember(initial) { mutableStateOf(initial.flavors.joinToString(", ")) }
     var sourceEdited by remember(initial) { mutableStateOf(initial.source_edited) }
+    var showMore by remember(initial) { mutableStateOf(false) }
     fun opt(value: String) = value.trim().ifBlank { null }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
-        text = { Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+        text = { Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Text("Identity", style = MaterialTheme.typography.titleMedium)
             Input("Brand *", brand) { brand = it }; Input("Name *", name) { name = it }
             Input("Line", line) { line = it }; Input("Vitola", vitola) { vitola = it }
-            Input("Length", length) { length = it }; Input("Ring", ring) { ring = it }
-            Input("Wrapper", wrapper) { wrapper = it }; Input("Binder", binder) { binder = it }
-            Input("Filler", filler) { filler = it }; Input("Origin", origin) { origin = it }
-            Input("Strength", strength) { strength = it }; Input("Flavors, comma separated", flavors) { flavors = it }
+            Input("Length", length) { length = it }
+            Input("Ring", ring, keyboardType = KeyboardType.Number) { ring = it }
+            TextButton(onClick = { showMore = !showMore }) {
+                Text(if (showMore) "Hide blend details" else "Blend details (optional)")
+            }
+            if (showMore) {
+                Input("Wrapper", wrapper) { wrapper = it }; Input("Binder", binder) { binder = it }
+                Input("Filler", filler) { filler = it }; Input("Origin", origin) { origin = it }
+                Input("Strength", strength) { strength = it }
+                Input("Flavors, comma separated", flavors) { flavors = it }
+            }
             if (initial.provider != null) Row { Checkbox(sourceEdited, { sourceEdited = it }); Text("I corrected source details") }
             if (initial.provider == "cigar_shelf") Text("Source: The Cigar Shelf · CC BY 4.0")
         } },
@@ -539,24 +994,34 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
 }
 
 @Composable private fun AddDialog(cigar: Cigar, locations: List<Location>, busy: Boolean, error: String?,
-    onDismiss: () -> Unit, onSave: (AddInput) -> Unit) {
+    onDismiss: () -> Unit, onManageLocations: () -> Unit, onSave: (AddInput) -> Unit) {
     var location by remember { mutableStateOf(locations.firstOrNull()?.id) }
     var quantity by remember { mutableStateOf("1") }
     var acquired by remember { mutableStateOf(LocalDate.now()) }
     var placedDate by remember { mutableStateOf(LocalDate.now()) }
     var placedTime by remember { mutableStateOf(LocalTime.now().withSecond(0).withNano(0)) }
     var notes by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Add ${cigar.display_label}") },
-        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Add stock") },
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(7.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Text("Humidor")
-            locations.forEach { place -> Row { RadioButton(location == place.id, onClick = { location = place.id }); Text(place.name + if (place.travel) " · travel" else "") } }
-            if (locations.isEmpty()) Text("Create a humidor first.")
-            Input("Quantity", quantity) { quantity = it }
+            Text(cigar.display_label, style = MaterialTheme.typography.titleMedium)
+            Text("This creates a new source batch.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Input("Quantity", quantity, keyboardType = KeyboardType.Number) { quantity = it }
+            Text("Store in", style = MaterialTheme.typography.labelLarge)
+            locations.forEach { place -> Row(Modifier.fillMaxWidth().clickable { location = place.id },
+                verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(location == place.id, onClick = { location = place.id })
+                Text(place.name + if (place.travel) " · travel" else "")
+            } }
+            if (locations.isEmpty()) {
+                Text("Create a humidor first.")
+                TextButton(onClick = onManageLocations) { Text("Manage humidors") }
+            }
             DateChoice("Acquired", acquired) { acquired = it }
             DateTimeChoice("Placed", placedDate, placedTime,
                 onDate = { placedDate = it }, onTime = { placedTime = it })
-            Input("Notes", notes) { notes = it }
+            Input("Batch notes (optional)", notes) { notes = it }
         } }, confirmButton = { Button(onClick = { onSave(AddInput(cigar.id, location!!,
             quantity.toInt(), acquired.toString(), localOffsetTimestamp(placedDate, placedTime),
             notes.ifBlank { null })) }, enabled = !busy && location != null &&
@@ -574,15 +1039,18 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
     var other by remember { mutableStateOf("") }
     val value = rating.toDoubleOrNull()
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Log a smoke") }, text = {
-        Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-            Text("${place.display_label} · ${place.age_days} days old")
+        Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(place.display_label, style = MaterialTheme.typography.titleMedium)
+            Text("From ${place.location_name} · ${place.quantity} in this batch placement · ${place.age_days} days old",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (pending) Text("Resolve the previous pending smoke first.", color = MaterialTheme.colorScheme.error)
+            Input("Rating 0–10 (one decimal)", rating, keyboardType = KeyboardType.Decimal) { rating = it }
+            Input("Tasting notes", tasting, multiline = true) { tasting = it }
+            Input("Flavors, comma separated", flavors) { flavors = it }
             DateTimeChoice("Smoked", smokedDate, smokedTime,
                 onDate = { smokedDate = it }, onTime = { smokedTime = it })
-            Input("Rating 0–10 (one decimal)", rating) { rating = it }
-            Input("Tasting notes", tasting) { tasting = it }
-            Input("Flavors, comma separated", flavors) { flavors = it }
-            Input("Other notes", other) { other = it }
+            Input("Other notes", other, multiline = true) { other = it }
         }
     }, confirmButton = { Button(onClick = { onSave(localOffsetTimestamp(smokedDate, smokedTime),
         value!!, tasting.ifBlank { null },
@@ -592,6 +1060,7 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
 }
 
 @Composable private fun MovementDialog(kind: String, place: Placement, locations: List<Location>,
+    busy: Boolean, error: String?,
     onDismiss: () -> Unit, onSave: (Int, String, String?, String?) -> Unit) {
     var quantity by remember { mutableStateOf(if (kind == "adjust") place.quantity.toString() else "1") }
     var occurredDate by remember { mutableStateOf(LocalDate.now()) }
@@ -601,8 +1070,10 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
     val amount = quantity.toIntOrNull()
     AlertDialog(onDismissRequest = onDismiss, title = { Text(kind.replaceFirstChar(Char::uppercase)) },
         text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Text("${place.display_label} · ${place.quantity} in ${place.location_name}")
-            Input(if (kind == "adjust") "New quantity" else "Quantity", quantity) { quantity = it }
+            Input(if (kind == "adjust") "New quantity" else "Quantity", quantity,
+                keyboardType = KeyboardType.Number) { quantity = it }
             DateTimeChoice("Occurred", occurredDate, occurredTime,
                 onDate = { occurredDate = it }, onTime = { occurredTime = it })
             if (kind == "transfer") locations.filter { it.id != place.location_id }.forEach { loc ->
@@ -611,7 +1082,7 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
             Input(if (kind == "adjust") "Reason *" else "Notes", notes) { notes = it }
         } }, confirmButton = { Button(onClick = { onSave(amount!!,
             localOffsetTimestamp(occurredDate, occurredTime), destination, notes.ifBlank { null }) },
-            enabled = amount != null && (if (kind == "adjust") amount >= 0 && amount != place.quantity && notes.isNotBlank()
+            enabled = !busy && amount != null && (if (kind == "adjust") amount >= 0 && amount != place.quantity && notes.isNotBlank()
                 else amount in 1..place.quantity) && (kind != "transfer" || destination != null)) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
@@ -644,10 +1115,163 @@ fun HumidorScreen(userId: String, onBack: () -> Unit, model: HumidorViewModel = 
             locations.forEach { loc -> Row { RadioButton(location == loc.id, onClick = { location = loc.id }); Text(loc.name) } }
             Input("Wrapper", wrapper) { wrapper = it.take(100) }
             Input("Strength", strength) { strength = it.take(100) }
-            Input("Minimum age, days", age) { age = it }
-            Input("Minimum rest, days", rest) { rest = it }
+            Input("Minimum age, days", age, keyboardType = KeyboardType.Number) { age = it }
+            Input("Minimum rest, days", rest, keyboardType = KeyboardType.Number) { rest = it }
         } }, confirmButton = { Button(onClick = { onApply(InventoryFilters(q, location, wrapper, strength,
             age.toInt(), rest.toInt())) }, enabled = age.toIntOrNull()?.let { it >= 0 } == true &&
             rest.toIntOrNull()?.let { it >= 0 } == true) { Text("Apply") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
+// Offline preview data is local to the Android source and never calls a provider or QA service.
+private fun previewPlacement(id: String, cigarId: String, label: String, quantity: Int,
+    total: Int, locationId: String, location: String) = Placement(id, "batch-$id", cigarId, locationId,
+    location, quantity, "2026-09-14", "2026-09-14T12:00:00Z", 100, 100,
+    quantity, total, label, "Maduro", "Medium")
+
+private fun previewCigar(id: String, vitola: String, length: String, ring: Int, total: Int) =
+    Cigar(id, "Monte Claro", "Maduro", "Reserva de la Casa Edición Especial", vitola,
+        length, ring, "Maduro", null, null, null, "Medium", emptyList(), null, null,
+        null, false, "Monte Claro Reserva de la Casa Edición Especial Maduro · $vitola · $length · $ring ring", total)
+
+private fun previewCatalog() = listOf(previewCigar("variant-a", "Robusto", "5 in", 50, 12),
+    previewCigar("variant-b", "Torpedo", "6 in", 52, 4))
+
+private fun previewDashboard() = Dashboard(16,
+    listOf(Location("home", "Main humidor", false, null, 12),
+        Location("travel", "Travel case", true, null, 4)), 7,
+    listOf(RecentActivity("add", "2026-12-20T17:00:00Z", previewCatalog()[0].display_label),
+        RecentActivity("smoke", "2026-12-18T20:00:00Z", previewCatalog()[1].display_label)),
+    8.6, 9, listOf(RatedCigar("variant-a", previewCatalog()[0].display_label, 9.2)))
+
+internal fun previewInventory() = HumidorState(catalog = previewCatalog(), catalogTotal = 2,
+    inventory = listOf(
+        previewPlacement("one", "variant-a", previewCatalog()[0].display_label, 8, 12, "home", "Main humidor"),
+        previewPlacement("two", "variant-a", previewCatalog()[0].display_label, 4, 12, "travel", "Travel case"),
+        previewPlacement("three", "variant-b", previewCatalog()[1].display_label, 4, 4, "home", "Main humidor")),
+    inventoryTotal = 3, locations = previewDashboard().locations, pendingRestore = false)
+
+internal fun previewFallbackInventory() = previewInventory().copy(catalog = emptyList(),
+    catalogTotal = 2)
+
+@Composable private fun PreviewInventoryTask(initial: HumidorState,
+    initialFilters: InventoryFilters = InventoryFilters()) {
+    var destination by remember { mutableStateOf(HumidorDestination.Inventory) }
+    var filters by remember { mutableStateOf(initialFilters) }
+    var showFilters by remember { mutableStateOf(false) }
+    val matching = initial.inventory.filter { place ->
+        (filters.q.isBlank() || place.display_label.contains(filters.q, ignoreCase = true)) &&
+            (filters.locationId == null || place.location_id == filters.locationId)
+    }
+    val state = initial.copy(inventory = matching, inventoryTotal = matching.size,
+        inventoryFilters = filters)
+    HumidorChrome(destination, false, false, destination != HumidorDestination.Inventory,
+        onBack = { destination = HumidorDestination.Inventory }, onRefresh = {},
+        onDestination = { destination = it }, snackbarHostState = remember { SnackbarHostState() }) { tablet ->
+        HumidorSurface {
+            when (destination) {
+                HumidorDestination.Home -> DashboardView(state.copy(dashboard = previewDashboard()),
+                    onRetry = {}, onLookup = { destination = HumidorDestination.Collection },
+                    onInventory = { filters = it; destination = HumidorDestination.Inventory },
+                    onJournal = { destination = HumidorDestination.Journal }, onHistory = {},
+                    onLocations = {}, onCigar = {})
+                HumidorDestination.Collection -> CollectionView(state, onMore = {},
+                    onLookup = {}, onSelect = {}, tablet = tablet)
+                HumidorDestination.Journal -> JournalView(state, onAll = {}, onInspect = {},
+                    onMore = {}, onInventory = { destination = HumidorDestination.Inventory },
+                    onHistory = {})
+                else -> InventoryView(state, tablet, onMore = {},
+                    onFilter = { showFilters = true }, onClear = { filters = InventoryFilters() },
+                    onLookup = { destination = HumidorDestination.Collection }, onLocations = {},
+                    onSelect = {}, onSmoke = {}, onMove = { _, _ -> })
+            }
+        }
+    }
+    if (showFilters) key(filters) { FilterDialog(filters, state.locations,
+        onDismiss = { showFilters = false }, onApply = {
+            filters = it; showFilters = false; destination = HumidorDestination.Inventory
+        }) }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Humidor home · Galaxy S20 Ultra",
+    widthDp = 412, heightDp = 915, showBackground = true)
+@Composable private fun PreviewHumidorHomePhone() = HumidorSkin {
+    DashboardView(HumidorState(dashboard = previewDashboard()), onRetry = {}, onLookup = {},
+        onInventory = { _ -> }, onJournal = {}, onHistory = {}, onLocations = {}, onCigar = { _ -> })
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Humidor home · Galaxy Tab",
+    widthDp = 800, heightDp = 1100, showBackground = true)
+@Composable private fun PreviewHumidorHomeTablet() = HumidorSkin {
+    DashboardView(HumidorState(dashboard = previewDashboard()), onRetry = {}, onLookup = {},
+        onInventory = { _ -> }, onJournal = {}, onHistory = {}, onLocations = {}, onCigar = { _ -> })
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Inventory · restored stock · phone",
+    widthDp = 412, heightDp = 915, showBackground = true)
+@androidx.compose.ui.tooling.preview.Preview(name = "Inventory · larger text · dark theme",
+    widthDp = 412, heightDp = 915, fontScale = 1.3f,
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable private fun PreviewInventoryRestoredPhone() = HumidorSkin {
+    PreviewInventoryTask(previewInventory())
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Inventory · split batches · tablet",
+    widthDp = 800, heightDp = 1100, showBackground = true)
+@Composable private fun PreviewInventoryTablet() = HumidorSkin {
+    PreviewInventoryTask(previewInventory())
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Inventory · missing catalog · tablet",
+    widthDp = 800, heightDp = 1100, showBackground = true)
+@Composable private fun PreviewInventoryFallbackTablet() = HumidorSkin {
+    PreviewInventoryTask(previewFallbackInventory())
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Inventory · tablet · larger text · dark theme",
+    widthDp = 800, heightDp = 1100, fontScale = 1.3f,
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable private fun PreviewInventoryTabletLargeTextDark() = HumidorSkin {
+    PreviewInventoryTask(previewFallbackInventory())
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Inventory · filtered empty · phone",
+    widthDp = 412, heightDp = 915, showBackground = true)
+@Composable private fun PreviewInventoryFilteredEmpty() = HumidorSkin {
+    PreviewInventoryTask(previewInventory(), InventoryFilters(q = "No match"))
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Collection · first use · phone",
+    widthDp = 412, heightDp = 915, showBackground = true)
+@Composable private fun PreviewCollectionFirstUsePhone() = HumidorSkin {
+    CollectionView(HumidorState(), onMore = {}, onLookup = {},
+        onSelect = { _ -> }, tablet = false)
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Inventory · first use · phone",
+    widthDp = 412, heightDp = 915, showBackground = true)
+@Composable private fun PreviewInventoryFirstUsePhone() = HumidorSkin {
+    InventoryView(HumidorState(), false, onMore = {}, onFilter = {}, onClear = {},
+        onLookup = {}, onLocations = {}, onSelect = { _ -> }, onSmoke = { _ -> },
+        onMove = { _, _ -> })
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Journal · phone",
+    widthDp = 412, heightDp = 915, showBackground = true)
+@Composable private fun PreviewJournalPhone() = HumidorSkin {
+    JournalView(HumidorState(smokes = listOf(Smoke("smoke-one", "variant-a", "batch-one",
+        "one", "Padrón 1964 Anniversary Maduro Robusto", "2026-12-20T19:00:00Z",
+        100, 8.5, "Cocoa and cedar with a gentle, creamy finish.", listOf("cocoa", "cedar"),
+        null, 6))), onAll = {}, onInspect = { _ -> }, onMore = {},
+        onInventory = {}, onHistory = {})
+}
+
+@androidx.compose.ui.tooling.preview.Preview(name = "History · tablet",
+    widthDp = 800, heightDp = 1100, showBackground = true)
+@Composable private fun PreviewHistoryTablet() = HumidorSkin {
+    HistoryView(HumidorState(history = listOf(
+        StockEvent("event-one", "add", 12, "2026-12-20T17:00:00Z",
+            "Padrón 1964 Anniversary Maduro Robusto", null, "Main humidor", null),
+        StockEvent("event-two", "smoke", 1, "2026-12-20T20:00:00Z",
+            "Padrón 1964 Anniversary Maduro Torpedo", "Main humidor", null, null))), {})
 }

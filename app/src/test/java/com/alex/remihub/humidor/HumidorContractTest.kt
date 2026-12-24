@@ -14,10 +14,185 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class HumidorContractTest {
     private val gson = GsonBuilder().serializeNulls().create()
+
+    @Test fun adaptiveCardsUsePhoneAndTabletWidthsWithoutNewDeviceRequirements() {
+        assertEquals(1, humidorCardColumns(412.dp))
+        assertEquals(2, humidorCardColumns(800.dp))
+        assertEquals(1, humidorCardColumns(599.dp))
+        assertEquals(2, humidorCardColumns(600.dp))
+    }
+
+    @Test fun firstUseCollectionSelectsLookupOnlyAfterLoadingAndErrorsResolve() {
+        val firstUse = HumidorState()
+        assertEquals(HumidorEmptyPrompt("No saved blends yet.", "Find a cigar",
+            HumidorEmptyAction.FindCigar), collectionEmptyPrompt(firstUse))
+        assertNull(collectionEmptyPrompt(firstUse.copy(loading = true)))
+        assertNull(collectionEmptyPrompt(firstUse.copy(error = "Unable to load blends")))
+        val saved = Cigar("variant-a", "Brand", "Robusto", null, "Robusto", "5 in", 50,
+            null, null, null, null, null, emptyList(), null, null, null, false,
+            "Brand Robusto", 12)
+        assertNull(collectionEmptyPrompt(firstUse.copy(catalog = listOf(saved))))
+    }
+
+    @Test fun firstUseInventoryAndFilteredNoMatchSelectDifferentActions() {
+        val firstUse = HumidorState()
+        assertEquals(HumidorEmptyPrompt("No stock yet. Find a blend to add.", "Find a cigar",
+            HumidorEmptyAction.FindCigar), inventoryEmptyPrompt(firstUse))
+
+        val noMatch = firstUse.copy(inventoryFilters = InventoryFilters(q = "No match"))
+        assertEquals(HumidorEmptyPrompt("No stock matches these filters.", "Clear filters",
+            HumidorEmptyAction.ClearFilters), inventoryEmptyPrompt(noMatch))
+        assertNull(inventoryEmptyPrompt(noMatch.copy(loading = true)))
+        assertNull(inventoryEmptyPrompt(noMatch.copy(stockSyncing = true)))
+        assertNull(inventoryEmptyPrompt(noMatch.copy(error = "Unable to load stock")))
+
+        val place = Placement("source-one", "batch-one", "variant-a", "home", "Home", 7,
+            "2026-12-20", "2026-12-20T12:00:00Z", 3, 3, 12, 12,
+            "Brand Robusto", null, null)
+        val cleared = noMatch.copy(inventoryFilters = InventoryFilters(), loading = true)
+        val restored = applyInventoryResponse(cleared,
+            HumidorPage(listOf(place), 1, 200, 0), 2, 2, InventoryFilters())
+        assertNull(inventoryEmptyPrompt(restored))
+        assertEquals(7, restored.inventory.single().quantity)
+        assertEquals("Home", restored.inventory.single().location_name)
+    }
+
+    @Test fun lookupByBlendNameKeepsBothMonteClaroSizesAndCountsVisible() {
+        fun variant(id: String, vitola: String, length: String, ring: Int, total: Int) =
+            Cigar(id, "Monte Claro", "Maduro", "Reserva", vitola, length, ring,
+                null, null, null, null, null, emptyList(), null, null, null, false,
+                "Monte Claro Reserva Maduro · $vitola · $length · $ring ring", total)
+        val robusto = variant("robusto", "Robusto", "5 in", 50, 12)
+        val torpedo = variant("torpedo", "Torpedo", "6 in", 52, 4)
+        val searched = HumidorState(searchQuery = "Monte Claro",
+            search = CatalogResult(listOf(robusto, torpedo), emptyList(), emptyList(), emptyMap()),
+            savedHits = listOf(robusto, torpedo), savedTotal = 2)
+        assertEquals(listOf("robusto", "torpedo"), searched.savedHits.map(Cigar::id))
+        assertEquals(listOf(12, 4), searched.savedHits.map(Cigar::total))
+        assertEquals("Robusto · 5 in · 50 ring", cigarShape(robusto))
+        assertEquals("Torpedo · 6 in · 52 ring", cigarShape(torpedo))
+        assertFalse(lookupHasNoMatches(searched))
+
+        val noMatch = searched.copy(searchQuery = "No match", savedHits = emptyList(),
+            search = CatalogResult(emptyList(), emptyList(), emptyList(), emptyMap()))
+        assertTrue(lookupHasNoMatches(noMatch))
+        val cleared = clearedLookupState(noMatch, "")
+        assertEquals("", cleared.searchQuery)
+        assertNull(cleared.search)
+        assertTrue(cleared.savedHits.isEmpty())
+        assertFalse(lookupHasNoMatches(cleared))
+    }
+
+    @Test fun inventoryFallbackShowsFullSimilarLabelsUntilCatalogVariantArrives() {
+        fun cigar(id: String, vitola: String, length: String, ring: Int) = Cigar(id,
+            "Monte Claro", "Maduro", "Reserva de la Casa Edición Especial", vitola,
+            length, ring, null, null, null, null, null, emptyList(), null, null,
+            null, false, "Monte Claro Reserva de la Casa Edición Especial Maduro · $vitola · $length · $ring ring", 12)
+        fun place(id: String, cigar: Cigar, location: String) = Placement(id, "batch-$id",
+            cigar.id, location, location, 6, "2026-09-14", "2026-09-14T12:00:00Z",
+            100, 100, 6, 12, cigar.display_label, null, null)
+        val robusto = cigar("robusto", "Robusto", "5 in", 50)
+        val torpedo = cigar("torpedo", "Torpedo", "6 in", 52)
+        val split = listOf(place("one", robusto, "Main humidor"),
+            place("two", robusto, "Travel case"))
+        val fallbackRobusto = inventoryIdentity(split, null)
+        val fallbackTorpedo = inventoryIdentity(listOf(place("three", torpedo, "Main humidor")), null)
+        assertEquals(robusto.display_label, fallbackRobusto.title)
+        assertEquals(torpedo.display_label, fallbackTorpedo.title)
+        assertNotEquals(fallbackRobusto.title, fallbackTorpedo.title)
+        assertEquals(Int.MAX_VALUE, fallbackRobusto.titleMaxLines)
+        assertEquals("Main humidor · Travel case", fallbackRobusto.secondary)
+        val loaded = inventoryIdentity(split, robusto)
+        assertEquals(2, loaded.titleMaxLines)
+        assertEquals("Robusto · 5 in · 50 ring · Main humidor · Travel case", loaded.secondary)
+    }
+
+    @Test fun inventoryPreviewsHaveReadySplitStockAndMatchingLocations() {
+        val ready = previewInventory()
+        assertFalse(ready.pendingRestore)
+        assertEquals(2, ready.catalog.size)
+        assertEquals(3, ready.inventory.size)
+        assertEquals(12, groupedInventory(ready.inventory)["variant-a"]?.sumOf(Placement::quantity))
+        assertEquals(4, groupedInventory(ready.inventory)["variant-b"]?.sumOf(Placement::quantity))
+        assertEquals(setOf("home", "travel"), ready.inventory.map(Placement::location_id).toSet())
+        assertEquals(ready.locations.map(Location::id).toSet(),
+            ready.inventory.map(Placement::location_id).toSet())
+        val fallback = previewFallbackInventory()
+        assertFalse(fallback.pendingRestore)
+        assertTrue(fallback.catalog.isEmpty())
+        assertEquals(ready.inventory, fallback.inventory)
+    }
+
+    @Test fun correctingSavedDetailsNeverPromptsStockCreation() {
+        assertTrue(shouldPromptStockAfterSave(null))
+        assertFalse(shouldPromptStockAfterSave("saved-variant-id"))
+    }
+
+    @Test fun liveEliteMatchesRemainHiddenWhileQaSimulationIsAvailable() {
+        val matches = listOf(
+            CatalogMatch("cigar_shelf", "shelf", "Shelf blend", null),
+            CatalogMatch("elite", "live", "Live Elite", null, simulated = false),
+            CatalogMatch("elite", "qa", "QA Elite", null, simulated = true))
+        val result = CatalogResult(emptyList(), matches, emptyList(), emptyMap())
+        assertEquals(listOf("shelf", "qa"), visibleCatalogMatches(result).map { it.source_id })
+    }
+
+    @Test fun stockSnapshotUpdatesLookupCollectionInventoryAndDashboardById() {
+        fun cigar(id: String, total: Int) = Cigar(id, "Same Brand", "Robusto", null,
+            "Robusto", "5 in", 50, null, null, null, null, null, emptyList(),
+            null, null, null, false, "Same Brand Robusto 5 × 50", total)
+        fun placement(id: String, cigarId: String, quantity: Int, total: Int) = Placement(
+            id, "batch-$id", cigarId, "home", "Home", quantity, "2026-12-20",
+            "2026-12-20T12:00:00Z", 3, 3, quantity, total,
+            "Same Brand Robusto 5 × 50", null, null)
+        val old = cigar("variant-a", 0)
+        val other = cigar("variant-b", 4)
+        val updated = cigar("variant-a", 12)
+        val initial = HumidorState(searchQuery = "Robusto", savedHits = listOf(old, other),
+            catalog = listOf(old, other), selectedCigar = old, stockSyncing = true)
+        val newInventory = HumidorPage(listOf(placement("one", "variant-a", 7, 12),
+            placement("two", "variant-a", 5, 12), placement("three", "variant-b", 4, 4)), 3, 200, 0)
+        val newCatalog = HumidorPage(listOf(updated, other), 2, 200, 0)
+        val dashboard = Dashboard(16, listOf(Location("home", "Home", false, null, 16)),
+            0, emptyList(), null, 0, emptyList())
+        val result = applyStockSnapshot(initial, newInventory, newCatalog, dashboard,
+            dashboard.locations, newCatalog, "Robusto", true, old.id, updated)
+        assertEquals(12, result.savedHits.first { it.id == old.id }.total)
+        assertEquals(4, result.savedHits.first { it.id == other.id }.total)
+        assertEquals(12, result.catalog.first { it.id == old.id }.total)
+        assertEquals(12, result.selectedCigar?.total)
+        assertEquals(12, groupedInventory(result.inventory)[old.id]?.sumOf { it.quantity })
+        assertEquals(16, result.dashboard?.total)
+        assertFalse(result.stockSyncing)
+    }
+
+    @Test fun staleLookupQueryCannotBeReplacedByStockReconciliation() {
+        val preserved = HumidorState(searchQuery = "Torpedo", savedTotal = 1, stockSyncing = true)
+        val emptyPlacements = HumidorPage<Placement>(emptyList(), 0, 200, 0)
+        val emptyCatalog = HumidorPage<Cigar>(emptyList(), 0, 200, 0)
+        val dashboard = Dashboard(0, emptyList(), 0, emptyList(), null, 0, emptyList())
+        val result = applyStockSnapshot(preserved, emptyPlacements, emptyCatalog, dashboard,
+            emptyList(), emptyCatalog, "Robusto", false, null, null)
+        assertEquals("Torpedo", result.searchQuery)
+        assertEquals(1, result.savedTotal)
+    }
+
+    @Test fun manualEntryWithNoSearchQueryCannotKeepZeroLookupCount() {
+        val old = Cigar("robusto", "Brand", "Robusto", null, "Robusto", "5 in", 50,
+            null, null, null, null, null, emptyList(), null, null, null, false,
+            "Brand Robusto", 0)
+        val updated = old.copy(total = 12)
+        val dashboard = Dashboard(12, emptyList(), 0, emptyList(), null, 0, emptyList())
+        val result = applyStockSnapshot(HumidorState(savedHits = listOf(old)),
+            HumidorPage(emptyList(), 0, 200, 0), HumidorPage(listOf(updated), 1, 200, 0),
+            dashboard, emptyList(), null, "", true, null, null)
+        assertEquals(12, result.savedHits.single().total)
+    }
 
     @Test fun fullCigarWriteOmitsResponseFieldsAndKeepsNulls() {
         val input = CigarInput("Padrón", "Torpedo", length = "6 in", ring = 52,

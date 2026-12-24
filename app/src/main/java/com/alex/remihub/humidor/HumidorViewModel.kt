@@ -25,6 +25,7 @@ data class HumidorState(
     val inventoryFilters: InventoryFilters = InventoryFilters(),
     val history: List<StockEvent> = emptyList(), val historyTotal: Int = 0,
     val smokes: List<Smoke> = emptyList(), val smokesTotal: Int = 0,
+    val smokeFilterCigarId: String? = null,
     val search: CatalogResult? = null, val searchQuery: String = "", val searchBusy: Boolean = false,
     val savedHits: List<Cigar> = emptyList(), val savedTotal: Int = 0,
     val providerVariants: List<ProviderVariant> = emptyList(),
@@ -39,7 +40,8 @@ data class HumidorState(
     val pendingJson: String? = null, val pendingRestore: Boolean = true,
     val pendingReadFailed: Boolean = false,
     val smokeBusy: Boolean = false, val confirmedSmoke: Smoke? = null,
-    val accessRevoked: Boolean = false
+    val accessRevoked: Boolean = false, val stockSyncing: Boolean = false,
+    val stockUnavailable: Boolean = false
 )
 
 data class FailedPhotoDownload(val photoId: String, val original: Boolean,
@@ -68,6 +70,10 @@ internal fun acceptProviderVariants(state: HumidorState, variants: List<Provider
     if (requestVersion == currentVersion) state.copy(providerVariants = variants, searchBusy = false)
     else state
 
+internal fun clearedLookupState(current: HumidorState, query: String): HumidorState =
+    current.copy(searchQuery = query, search = null, savedHits = emptyList(),
+        providerVariants = emptyList(), searchBusy = false)
+
 internal fun providerVariantForReview(observed: List<ProviderVariant>,
     current: List<ProviderVariant>, anotherSelectionOpen: Boolean): ProviderVariant? =
     observed.singleOrNull()?.takeIf { !anotherSelectionOpen && current == observed }
@@ -80,6 +86,28 @@ internal fun postAddState(current: HumidorState, page: HumidorPage<Placement>? =
         inventory = page?.items ?: emptyList(),
         inventoryTotal = page?.total ?: 0,
         notice = if (page == null) "Cigars added to inventory." else current.notice)
+
+internal fun applyStockSnapshot(current: HumidorState, inventory: HumidorPage<Placement>,
+    catalog: HumidorPage<Cigar>, dashboard: Dashboard, locations: List<Location>,
+    saved: HumidorPage<Cigar>?, requestedQuery: String, searchStillCurrent: Boolean,
+    selectedId: String?, detail: Cigar?): HumidorState {
+    val visibleSaved = if (saved != null && searchStillCurrent && current.searchQuery == requestedQuery)
+        saved.items else if (current.searchQuery.isBlank()) {
+        val byId = catalog.items.associateBy(Cigar::id)
+        val quantityById = inventory.items.associate { it.cigar_id to it.variant_total }
+        current.savedHits.mapNotNull { hit -> byId[hit.id] ?: quantityById[hit.id]?.let { hit.copy(total = it) } }
+    } else current.savedHits
+    return current.copy(
+    inventory = inventory.items, inventoryTotal = inventory.total,
+    catalog = catalog.items, catalogTotal = catalog.total,
+    dashboard = dashboard, locations = locations,
+    savedHits = visibleSaved,
+    savedTotal = if (saved != null && searchStillCurrent && current.searchQuery == requestedQuery)
+        saved.total else if (current.searchQuery.isBlank()) visibleSaved.size else current.savedTotal,
+    selectedCigar = if (selectedId != null && current.selectedCigar?.id == selectedId)
+        detail else current.selectedCigar,
+    stockSyncing = false, stockUnavailable = false, loading = false, error = null)
+}
 
 internal fun applyInventoryResponse(current: HumidorState, page: HumidorPage<Placement>,
     requestVersion: Int, latestVersion: Int, requestFilters: InventoryFilters,
@@ -145,6 +173,8 @@ class HumidorViewModel internal constructor(
     private var searchVersion = 0
     private var providerVersion = 0
     private var detailVersion = 0
+    private var stockVersion = 0
+    private var smokeQueryVersion = 0
     private var filters = InventoryFilters()
     private var smokeCigarId: String? = null
 
@@ -186,6 +216,8 @@ class HumidorViewModel internal constructor(
         searchVersion++
         providerVersion++
         detailVersion++
+        stockVersion++
+        smokeQueryVersion++
         filters = InventoryFilters()
         smokeCigarId = null
         userId = user.takeIf { it.isNotBlank() }
@@ -239,7 +271,12 @@ class HumidorViewModel internal constructor(
 
     fun refresh() {
         val inventoryRequest = ++queryVersion
+        val stockTicket = stockVersion
         val inventoryFilter = filters
+        val savedQuery = state.value.searchQuery
+        val savedTicket = searchVersion
+        val smokeFilter = smokeCigarId
+        val smokeTicket = smokeQueryVersion
         runLoad(allowDenied = true) {
         val owner = userId ?: return@runLoad
         val ticket = generation
@@ -247,24 +284,47 @@ class HumidorViewModel internal constructor(
         state.update { it.copy(loading = true, error = null) }
         // Independent sections keep their prior results if one endpoint fails.
         val loads = listOf<suspend () -> Unit>(
-            { val value = repository.dashboard(); if (ticket == generation && owner == userId) state.update { it.copy(dashboard = value) } },
-            { val value = repository.locations(); if (ticket == generation && owner == userId) state.update { it.copy(locations = value) } },
+            { val value = repository.dashboard(); if (ticket == generation && owner == userId && stockTicket == stockVersion) state.update { it.copy(dashboard = value) } },
+            { val value = repository.locations(); if (ticket == generation && owner == userId && stockTicket == stockVersion) state.update { it.copy(locations = value) } },
             { val value = repository.inventory(inventoryFilter); if (ticket == generation && owner == userId)
                 state.update { applyInventoryResponse(it, value, inventoryRequest, queryVersion, inventoryFilter) } },
-            { val value = repository.cigars(""); if (ticket == generation && owner == userId) state.update { it.copy(catalog = value.items, catalogTotal = value.total) } },
-            { val value = repository.history(); if (ticket == generation && owner == userId) state.update { it.copy(history = value.items, historyTotal = value.total) } },
-            { val value = repository.smokes(smokeCigarId); if (ticket == generation && owner == userId) state.update { it.copy(smokes = value.items, smokesTotal = value.total) } }
+            { val value = repository.cigars(""); if (ticket == generation && owner == userId && stockTicket == stockVersion) state.update { it.copy(catalog = value.items, catalogTotal = value.total) } },
+            { val value = repository.history(); if (ticket == generation && owner == userId &&
+                stockTicket == stockVersion) state.update { it.copy(history = value.items,
+                    historyTotal = value.total) } },
+            { val value = repository.smokes(smokeFilter); if (ticket == generation && owner == userId &&
+                smokeTicket == smokeQueryVersion) state.update { it.copy(smokes = value.items,
+                    smokesTotal = value.total) } }
         )
+        val stockLoads = 4
         val errors = mutableListOf<String>()
         var successes = 0
-        for (load in loads) try { load(); successes++ } catch (error: Exception) {
+        var stockSuccesses = 0
+        var savedSuccess = savedQuery.length < 2
+        for ((index, load) in loads.withIndex()) try {
+            load(); successes++; if (index < stockLoads) stockSuccesses++
+        } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (isHumidorAuthDenial(error)) throw error
             errors += repository.message(error)
         }
-        if (ticket == generation && owner == userId) {
+        if (savedQuery.length >= 2) try {
+            val saved = repository.cigars(savedQuery)
+            savedSuccess = true
+            if (ticket == generation && owner == userId && stockTicket == stockVersion &&
+                savedTicket == searchVersion &&
+                state.value.searchQuery == savedQuery) state.update {
+                it.copy(savedHits = saved.items, savedTotal = saved.total)
+            }
+        } catch (error: Exception) {
+            if (error is CancellationException || isHumidorAuthDenial(error)) throw error
+            errors += repository.message(error)
+        }
+        if (ticket == generation && owner == userId && stockTicket == stockVersion) {
             state.update {
                 it.copy(loading = false, error = errors.distinct().joinToString(" ").ifBlank { null },
+                    stockUnavailable = it.stockUnavailable &&
+                        (stockSuccesses < stockLoads || !savedSuccess),
                     accessRevoked = if (authorizedRefreshClearsDenial(successes)) false else it.accessRevoked)
             }
             if (recoverPending && authorizedRefreshClearsDenial(successes)) restorePending()
@@ -278,7 +338,8 @@ class HumidorViewModel internal constructor(
         val generationTicket = generation
         filters = value
         val ticket = ++queryVersion
-        state.update { it.copy(inventoryFilters = value, loading = true) }
+        state.update { it.copy(inventoryFilters = value, inventory = emptyList(),
+            inventoryTotal = 0, loading = true) }
         runLoad {
             val page = repository.inventory(value)
             if (isCurrent(owner, generationTicket)) state.update {
@@ -306,27 +367,37 @@ class HumidorViewModel internal constructor(
     fun moreCatalog() = runLoad {
         val current = state.value
         if (canLoadMore(current.catalog.size, current.catalogTotal)) {
+            val stockTicket = stockVersion
             val page = repository.cigars("", current.catalog.size)
-            state.update { it.copy(catalog = it.catalog + page.items, catalogTotal = page.total) }
+            if (stockTicket == stockVersion && state.value.catalog.size == current.catalog.size)
+                state.update { it.copy(catalog = it.catalog + page.items, catalogTotal = page.total) }
         }
     }
     fun moreHistory() = runLoad {
         val current = state.value
         if (canLoadMore(current.history.size, current.historyTotal)) {
+            val stockTicket = stockVersion
             val page = repository.history(current.history.size)
-            state.update { it.copy(history = it.history + page.items, historyTotal = page.total) }
+            if (stockTicket == stockVersion && state.value.history.size == current.history.size)
+                state.update { it.copy(history = it.history + page.items, historyTotal = page.total) }
         }
     }
     fun moreSmokes() = runLoad {
         val current = state.value
         if (canLoadMore(current.smokes.size, current.smokesTotal)) {
-            val page = repository.smokes(smokeCigarId, current.smokes.size)
-            state.update { it.copy(smokes = it.smokes + page.items, smokesTotal = page.total) }
+            val filter = smokeCigarId
+            val request = smokeQueryVersion
+            val page = repository.smokes(filter, current.smokes.size)
+            if (request == smokeQueryVersion && state.value.smokeFilterCigarId == filter)
+                state.update { it.copy(smokes = it.smokes + page.items, smokesTotal = page.total) }
         }
     }
-    fun filterSmokes(cigarId: String?) { smokeCigarId = cigarId; runLoad {
+    fun filterSmokes(cigarId: String?) { smokeCigarId = cigarId
+        val request = ++smokeQueryVersion
+        state.update { it.copy(smokeFilterCigarId = cigarId, smokes = emptyList(), smokesTotal = 0) }
+        runLoad {
         val page = repository.smokes(cigarId)
-        state.update { it.copy(smokes = page.items, smokesTotal = page.total) }
+        if (request == smokeQueryVersion) state.update { it.copy(smokes = page.items, smokesTotal = page.total) }
     } }
 
     fun search(q: String) {
@@ -335,8 +406,7 @@ class HumidorViewModel internal constructor(
         val value = q.trim()
         if (value.length !in 2..100) {
             searchVersion++
-            state.update { it.copy(searchQuery = value, search = null, savedHits = emptyList(),
-                providerVariants = emptyList(), searchBusy = false) }
+            state.update { clearedLookupState(it, value) }
             return
         }
         val ticket = ++searchVersion
@@ -366,10 +436,15 @@ class HumidorViewModel internal constructor(
         val offset = current.savedHits.size
         if (offset >= current.savedTotal) return@runLoad
         val ticket = searchVersion
+        val stockTicket = stockVersion
         val page = repository.cigars(current.searchQuery, offset)
-        if (ticket == searchVersion) state.update { it.copy(savedHits = (it.savedHits + page.items).distinctBy(Cigar::id), savedTotal = page.total) }
+        if (ticket == searchVersion && stockTicket == stockVersion &&
+            state.value.savedHits.size == offset) state.update {
+            it.copy(savedHits = (it.savedHits + page.items).distinctBy(Cigar::id), savedTotal = page.total)
+        }
     }
     fun provider(match: CatalogMatch) {
+        if (match.provider == "elite" && !match.simulated) return
         val ticket = ++providerVersion
         state.update { it.copy(searchBusy = true, providerVariants = emptyList()) }
         runLoad {
@@ -386,12 +461,60 @@ class HumidorViewModel internal constructor(
     }
     fun clearProvider() { providerVersion++; state.update { it.copy(providerVariants = emptyList(), searchBusy = false) } }
 
+    private fun invalidateLookupRequests() {
+        searchVersion++
+        providerVersion++
+        state.update { it.copy(searchBusy = false, providerVariants = emptyList()) }
+    }
+
+    /** Publish related stock views together, so returning to Lookup cannot show an old count. */
+    private suspend fun reconcileStock(owner: String, ticket: Int, resetFilters: Boolean = false): Boolean {
+        if (!isCurrent(owner, ticket)) return false
+        val stockTicket = stockVersion
+        val requestedFilter = if (resetFilters) InventoryFilters() else filters
+        val requestedQuery = state.value.searchQuery
+        val requestedSearchVersion = searchVersion
+        val inventoryTicket = ++queryVersion
+        if (resetFilters) filters = requestedFilter
+        state.update { it.copy(stockSyncing = true, stockUnavailable = false,
+            inventoryFilters = requestedFilter) }
+        return try {
+            val inventory = repository.inventory(requestedFilter)
+            val catalog = repository.cigars("")
+            val dashboard = repository.dashboard()
+            val locations = repository.locations()
+            val saved = if (requestedQuery.length >= 2) repository.cigars(requestedQuery) else null
+            val selectedId = state.value.selectedCigar?.id
+            val detail = selectedId?.let { repository.cigar(it) }
+            if (!isCurrent(owner, ticket) || stockTicket != stockVersion) return false
+            state.update { current ->
+                if (inventoryTicket != queryVersion) current.copy(stockSyncing = false, loading = false)
+                else applyStockSnapshot(current, inventory, catalog, dashboard, locations, saved,
+                    requestedQuery, requestedSearchVersion == searchVersion, selectedId, detail)
+            }
+            true
+        } catch (error: Exception) {
+            if (error is CancellationException || isHumidorAuthDenial(error)) throw error
+            if (isCurrent(owner, ticket) && stockTicket == stockVersion) state.update { it.copy(stockSyncing = false,
+                stockUnavailable = true, loading = false,
+                error = "Stock changed, but current totals could not be loaded. Refresh to see them.") }
+            false
+        }
+    }
+
     fun saveCigar(input: CigarInput, id: String? = null, onSaved: (Cigar) -> Unit) = mutate {
+        val owner = userId ?: return@mutate
+        val ticket = generation
         try {
             val saved = repository.saveCigar(input, id)
+            if (!isCurrent(owner, ticket)) return@mutate
+            stockVersion++
+            invalidateLookupRequests()
             state.update { it.copy(savedHits = (listOf(saved) + it.savedHits).distinctBy(Cigar::id),
-                catalog = (listOf(saved) + it.catalog).distinctBy(Cigar::id), selectedCigar = saved) }
+                catalog = (listOf(saved) + it.catalog).distinctBy(Cigar::id),
+                selectedCigar = saved, loading = false) }
             onSaved(saved)
+            refresh()
         } catch (error: retrofit2.HttpException) {
             if (error.code() != 409 || id != null) throw error
             var offset = 0
@@ -406,6 +529,7 @@ class HumidorViewModel internal constructor(
                 count = page.items.size
             } while (existing == null && offset < total && count > 0)
             if (existing == null) throw error
+            if (!isCurrent(owner, ticket)) return@mutate
             state.update { it.copy(savedHits = (listOf(existing) + it.savedHits).distinctBy(Cigar::id), selectedCigar = existing) }
             onSaved(existing)
         }
@@ -431,27 +555,48 @@ class HumidorViewModel internal constructor(
         val generationTicket = generation
         repository.add(input)
         if (!isCurrent(owner, generationTicket)) return@mutate
+        stockVersion++
+        invalidateLookupRequests()
         detailVersion++
-        val filter = InventoryFilters()
-        filters = filter
-        val inventoryRequest = ++queryVersion
-        state.update { postAddState(it).copy(inventoryFilters = filter, loading = true) }
+        state.update { postAddState(it) }
+        reconcileStock(owner, generationTicket, resetFilters = true)
+        refreshActivity()
         onSaved()
+    }
+    fun remove(input: MovementInput, onSaved: () -> Unit = {}) = mutate {
+        val owner = userId ?: return@mutate; val ticket = generation
+        repository.remove(input); if (!isCurrent(owner, ticket)) return@mutate
+        stockVersion++; invalidateLookupRequests()
+        reconcileStock(owner, ticket); refreshActivity(); onSaved()
+    }
+    fun transfer(input: TransferInput, onSaved: () -> Unit = {}) = mutate {
+        val owner = userId ?: return@mutate; val ticket = generation
+        repository.transfer(input); if (!isCurrent(owner, ticket)) return@mutate
+        stockVersion++; invalidateLookupRequests()
+        reconcileStock(owner, ticket); refreshActivity(); onSaved()
+    }
+    fun adjust(input: AdjustInput, onSaved: () -> Unit = {}) = mutate {
+        val owner = userId ?: return@mutate; val ticket = generation
+        repository.adjust(input); if (!isCurrent(owner, ticket)) return@mutate
+        stockVersion++; invalidateLookupRequests()
+        reconcileStock(owner, ticket); refreshActivity(); onSaved()
+    }
+
+    private suspend fun refreshActivity() {
+        val owner = userId ?: return
+        val ticket = generation
+        val stockTicket = stockVersion
         try {
-            val page = repository.inventory(filter)
-            if (isCurrent(owner, generationTicket)) state.update {
-                applyInventoryResponse(it, page, inventoryRequest, queryVersion, filter)
+            val history = repository.history()
+            if (isCurrent(owner, ticket) && stockTicket == stockVersion) state.update {
+                it.copy(history = history.items, historyTotal = history.total)
             }
         } catch (error: Exception) {
             if (error is CancellationException || isHumidorAuthDenial(error)) throw error
-            if (isCurrent(owner, generationTicket) && inventoryRequest == queryVersion) state.update { it.copy(loading = false,
-                error = "Cigars were added. Refresh inventory to see the new placement.") }
+            if (isCurrent(owner, ticket) && stockTicket == stockVersion) state.update { it.copy(
+                error = "Stock was updated, but history could not be refreshed. Retry to see the latest event.") }
         }
-        if (isCurrent(owner, generationTicket)) refresh()
     }
-    fun remove(input: MovementInput) = mutate { repository.remove(input); refresh() }
-    fun transfer(input: TransferInput) = mutate { repository.transfer(input); refresh() }
-    fun adjust(input: AdjustInput) = mutate { repository.adjust(input); refresh() }
     fun inspectCigar(id: String) {
         val detailTicket = ++detailVersion
         state.update { it.copy(selectedCigar = null, batches = emptyList(), batchPlacements = emptyMap()) }
@@ -531,8 +676,17 @@ class HumidorViewModel internal constructor(
         val cleared = withContext(Dispatchers.IO) { pending.clearIfMatches(owner, json) }
         if (!cleared) throw PendingSmokeOwnershipException("Pending smoke changed after submission. Restore it before retrying.")
         if (owner == userId && !state.value.accessRevoked) {
+            stockVersion++
+            invalidateLookupRequests()
             state.update { it.copy(pendingJson = null, smokeBusy = false, confirmedSmoke = smoke) }
-            refresh()
+            reconcileStock(owner, generation)
+            refreshActivity()
+            val smokeFilter = smokeCigarId
+            val smokeRequest = smokeQueryVersion
+            val smokes = repository.smokes(smokeFilter)
+            if (owner == userId && !state.value.accessRevoked && smokeRequest == smokeQueryVersion) state.update {
+                it.copy(smokes = smokes.items, smokesTotal = smokes.total)
+            }
         }
     }
     fun abandonSmoke() {
