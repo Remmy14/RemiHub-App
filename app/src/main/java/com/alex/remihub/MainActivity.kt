@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -59,8 +60,7 @@ class MainActivity : ComponentActivity() {
             RemiHubTheme {
                 val authViewModel: AuthViewModel = viewModel()
                 val authState by authViewModel.uiState.collectAsState()
-                val accessReady by authViewModel.accessReady.collectAsState()
-                val accessUnavailable by authViewModel.accessUnavailable.collectAsState()
+                val access by authViewModel.access.collectAsState()
                 DisposableEffect(authViewModel) {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) authViewModel.refreshAccess()
@@ -106,35 +106,37 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        RemiHubApp(
-                            availableUpdate = availableUpdate,
-                            authenticatedUser = state.user,
-                            accessReady = accessReady,
-                            accessUnavailable = accessUnavailable,
-                            onRetryAccess = { authViewModel.refreshAccess() },
-                            onRequestModule = { route, onAllowed ->
-                                authViewModel.refreshAccess { user ->
-                                    onAllowed(user != null && canAccessRoute(user, route))
+                        key(state.user.id) {
+                            RemiHubApp(
+                                availableUpdate = availableUpdate,
+                                authenticatedUser = state.user,
+                                accessReady = access.ready,
+                                accessUnavailable = access.unavailable,
+                                onRetryAccess = { authViewModel.refreshAccess() },
+                                onRequestModule = { route, onAllowed ->
+                                    authViewModel.refreshAccess { user ->
+                                        onAllowed(user != null && canAccessRoute(user, route))
+                                    }
+                                },
+                                initialFitnessTab = initialFitnessTab,
+                                financeHealthIntentVersion = financeHealthIntentVersion,
+                                onFitnessIntentConsumed = {
+                                    fitnessIntentHandled = true
+                                    initialFitnessTab = null
+                                },
+                                onFinanceHealthIntentConsumed = {
+                                    financeHealthIntentHandled = true
+                                    financeHealthIntentVersion = 0
+                                },
+                                sharedChristmasLink = sharedChristmasLink,
+                                shareVersion = shareVersion,
+                                onShareConsumed = { sharedChristmasLink = null },
+                                onSignOut = {
+                                    availableUpdate = null
+                                    authViewModel.signOut()
                                 }
-                            },
-                            initialFitnessTab = initialFitnessTab,
-                            financeHealthIntentVersion = financeHealthIntentVersion,
-                            onFitnessIntentConsumed = {
-                                fitnessIntentHandled = true
-                                initialFitnessTab = null
-                            },
-                            onFinanceHealthIntentConsumed = {
-                                financeHealthIntentHandled = true
-                                financeHealthIntentVersion = 0
-                            },
-                            sharedChristmasLink = sharedChristmasLink,
-                            shareVersion = shareVersion,
-                            onShareConsumed = { sharedChristmasLink = null },
-                            onSignOut = {
-                                availableUpdate = null
-                                authViewModel.signOut()
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }

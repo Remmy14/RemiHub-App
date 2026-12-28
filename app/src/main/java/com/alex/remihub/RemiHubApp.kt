@@ -26,6 +26,7 @@ import androidx.navigation.NamedNavArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.ui.text.font.FontWeight
@@ -231,6 +232,16 @@ fun RemiHubApp(
     }
     val currentAllModules = rememberUpdatedState(allModules)
     val currentModules = rememberUpdatedState(defaultModules)
+    val currentEntry by navController.currentBackStackEntryAsState()
+    LaunchedEffect(accessReady, authenticatedUser.modules, authenticatedUser.role, currentEntry?.destination?.route) {
+        val route = currentEntry?.destination?.route ?: return@LaunchedEffect
+        if (!canAccessRoute(authenticatedUser, route, accessReady) && route != Screen.ModuleUnavailable.route) {
+            navController.navigate(if (!accessReady) Screen.Main.route else Screen.ModuleUnavailable.route) {
+                popUpTo(Screen.Main.route)
+                launchSingleTop = true
+            }
+        }
+    }
     fun NavGraphBuilder.accessControlled(
         route: String,
         arguments: List<NamedNavArgument> = emptyList(),
@@ -245,41 +256,39 @@ fun RemiHubApp(
     }
     var fitnessRefreshToken by remember { mutableStateOf(0) }
     var financeRefreshToken by remember { mutableStateOf(0) }
+    var pendingRoute by remember { mutableStateOf<String?>(null) }
     var deliveredShareVersion by rememberSaveable(authenticatedUser.id) { mutableStateOf(0) }
     var autographHelmetId by rememberSaveable(authenticatedUser.id) { mutableStateOf<String?>(null) }
     val manualAccountsViewModel = if (isAdmin) viewModel<ManualAccountsViewModel>() else null
     val financeHealthViewModel = if (isAdmin) viewModel<FinanceHealthViewModel>() else null
-    LaunchedEffect(initialFitnessTab, accessReady, authenticatedUser.modules) {
-        if (initialFitnessTab == NotificationRouting.FitnessWeightTab && accessReady) {
-            if (canAccessRoute(authenticatedUser, Screen.Fitness.route)) {
-                navController.navigate(Screen.Fitness.weightRoute()) {
+    LaunchedEffect(initialFitnessTab, authenticatedUser.id) {
+        if (initialFitnessTab == NotificationRouting.FitnessWeightTab) {
+            pendingRoute = null
+            onRequestModule(Screen.Fitness.route) { allowed ->
+                navController.navigate(if (allowed) Screen.Fitness.weightRoute() else Screen.ModuleUnavailable.route) {
                     launchSingleTop = true
                 }
-            } else {
-                navController.navigate(Screen.ModuleUnavailable.route) { launchSingleTop = true }
+                onFitnessIntentConsumed()
             }
-            onFitnessIntentConsumed()
         }
     }
-    LaunchedEffect(financeHealthIntentVersion, isAdmin, accessReady) {
-        if (financeHealthIntentVersion > 0 && accessReady) {
-            if (isAdmin && canAccessRoute(authenticatedUser, Screen.FinanceHealth.route)) {
-                navController.navigate(Screen.FinanceHealth.route) { launchSingleTop = true }
-            } else {
-                navController.navigate(Screen.ModuleUnavailable.route) { launchSingleTop = true }
+    LaunchedEffect(financeHealthIntentVersion, authenticatedUser.id) {
+        if (financeHealthIntentVersion > 0) {
+            pendingRoute = null
+            onRequestModule(Screen.FinanceHealth.route) { allowed ->
+                navController.navigate(if (allowed && isAdmin) Screen.FinanceHealth.route else Screen.ModuleUnavailable.route) { launchSingleTop = true }
+                onFinanceHealthIntentConsumed()
             }
-            onFinanceHealthIntentConsumed()
         }
     }
-    LaunchedEffect(shareVersion, accessReady, authenticatedUser.modules, sharedChristmasLink) {
-        if (shareVersion > deliveredShareVersion && sharedChristmasLink != null && accessReady) {
-            if (canUseChristmas(authenticatedUser)) {
-                navController.navigate(Screen.Christmas.route) { launchSingleTop = true }
-            } else {
-                navController.navigate(Screen.ModuleUnavailable.route) { launchSingleTop = true }
-                onShareConsumed()
+    LaunchedEffect(shareVersion, sharedChristmasLink, authenticatedUser.id) {
+        if (shareVersion > deliveredShareVersion && sharedChristmasLink != null) {
+            pendingRoute = null
+            onRequestModule(Screen.Christmas.route) { allowed ->
+                navController.navigate(if (allowed) Screen.Christmas.route else Screen.ModuleUnavailable.route) { launchSingleTop = true }
+                if (!allowed) onShareConsumed()
+                deliveredShareVersion = shareVersion
             }
-            deliveredShareVersion = shareVersion
         }
     }
 
@@ -294,9 +303,20 @@ fun RemiHubApp(
                 accessUnavailable = currentAccessUnavailable.value,
                 onRetryAccess = currentRetryAccess.value,
                 onNavigate = { route ->
-                    if (route == Screen.RaceDay.route || route == Screen.Settings.route) navController.navigate(route)
-                    else onRequestModule(route) { allowed ->
-                        navController.navigate(if (allowed) route else Screen.ModuleUnavailable.route)
+                    if (route == Screen.RaceDay.route || route == Screen.Settings.route) {
+                        pendingRoute = null
+                        navController.navigate(route)
+                    }
+                    else if (pendingRoute == null) {
+                        pendingRoute = route
+                        onRequestModule(route) { allowed ->
+                            if (pendingRoute == route) {
+                                pendingRoute = null
+                                navController.navigate(if (allowed) route else Screen.ModuleUnavailable.route) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
                     }
                 }
             )

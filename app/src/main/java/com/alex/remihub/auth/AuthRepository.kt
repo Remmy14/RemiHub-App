@@ -12,6 +12,8 @@ class AuthRepository(
 ) {
     fun hasFirebaseSession(): Boolean = firebaseAuth.currentUser != null
 
+    fun currentSessionUid(): String? = firebaseAuth.currentUser?.uid
+
     suspend fun signIn(email: String, password: String): AuthenticatedUser {
         return withContext(Dispatchers.IO) {
             Tasks.await(

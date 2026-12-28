@@ -71,7 +71,10 @@ class ChallengeViewModel(
     }
 
     fun select(id: String) = viewModelScope.launch {
-        state.update { it.copy(selectedId = id, detail = null, entries = emptyList(), history = null, loading = true, error = null) }
+        state.update {
+            if (it.selectedId == id) it.copy(loading = true, error = null)
+            else it.copy(selectedId = id, detail = null, entries = emptyList(), history = null, loading = true, error = null)
+        }
         reload(id)
     }
 
@@ -97,7 +100,10 @@ class ChallengeViewModel(
     }
 
     private var currentUserId: String = ""
-    fun setUser(id: String) { currentUserId = id }
+    fun setUser(id: String) {
+        if (currentUserId.isNotEmpty() && currentUserId != id) state.value = ChallengeUiState()
+        currentUserId = id
+    }
 
     fun more() = viewModelScope.launch {
         val id = state.value.selectedId ?: return@launch

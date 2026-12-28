@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -83,6 +84,9 @@ internal fun progressFraction(percent: Double?): Float = ((percent ?: 0.0) / 100
 internal fun paceLabel(miles: Double?, duration: Int?): String? =
     if (miles != null && miles > 0 && duration != null && duration > 0) durationLabel((duration / miles).toInt()) + "/mi" else null
 private fun entryLabel(entry: ChallengeEntry) = entry.displayName?.takeIf { it.isNotBlank() } ?: entry.email
+
+internal fun mergeSelectedPhotoUris(previous: List<String>, selected: List<String>): ArrayList<String> =
+    if (selected.isEmpty()) ArrayList(previous) else ArrayList((previous + selected).distinct())
 
 @Composable private fun ChallengeDatePicker(value: String, onChange: (String) -> Unit, label: String) {
     val context = LocalContext.current
@@ -414,21 +418,27 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun ActivityPanel(detail: Challenge, entries: List<ChallengeEntry>, userId: String, busy: Boolean, pendingPhotos: Boolean, saveRevision: Long, vm: ChallengeViewModel) {
     ParticipantProgress(detail, userId)
-    var editing by remember(detail.id) { mutableStateOf<ChallengeEntry?>(null) }
-    var sheetOpen by remember(detail.id) { mutableStateOf(false) }
-    LaunchedEffect(detail.id, saveRevision) {
-        if (saveRevision > 0) { editing = null; sheetOpen = false }
+    var editingId by rememberSaveable(detail.id) { mutableStateOf<String?>(null) }
+    var sheetOpen by rememberSaveable(detail.id) { mutableStateOf(false) }
+    var observedSaveRevision by rememberSaveable(detail.id) { mutableStateOf(saveRevision) }
+    val editing = entries.firstOrNull { it.id == editingId }
+    LaunchedEffect(saveRevision) {
+        if (saveRevision != observedSaveRevision) {
+            observedSaveRevision = saveRevision
+            editingId = null
+            sheetOpen = false
+        }
     }
     if (detail.participants.any { it.userId == userId } && !(detail.type == WEEKLY && detail.status == "upcoming")) {
-        Button(onClick = { editing = null; sheetOpen = true }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
+        Button(onClick = { editingId = null; sheetOpen = true }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
             enabled = !busy && !pendingPhotos) {
             Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text(if (detail.type == STEPS) "Log daily steps" else "Log activity")
         }
     }
-    if (sheetOpen) {
-        ModalBottomSheet(onDismissRequest = { if (!busy) { sheetOpen = false; editing = null } }) {
+    if (sheetOpen && (editingId == null || editing != null)) {
+        ModalBottomSheet(onDismissRequest = { if (!busy) { sheetOpen = false; editingId = null } }) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
-                EntryForm(detail, editing, busy, pendingPhotos, saveRevision, vm, onDone = { sheetOpen = false; editing = null })
+                EntryForm(detail, editing, busy, pendingPhotos, saveRevision, vm, onDone = { sheetOpen = false; editingId = null })
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -445,7 +455,7 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
     groupEntriesByDate(entries).forEach { (date, group) ->
         Text(date, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         group.forEach { entry ->
-            ActivityFeedItem(entry, detail.type, userId, busy, onEdit = { editing = entry; sheetOpen = true }, vm = vm)
+            ActivityFeedItem(entry, detail.type, userId, busy, onEdit = { editingId = entry.id; sheetOpen = true }, vm = vm)
         }
     }
     if (entries.isNotEmpty() && entries.size % 50 == 0) TextButton(onClick = { vm.more() }, enabled = !busy) { Text("Load more") }
@@ -504,16 +514,19 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
 
 @Composable private fun EntryForm(detail: Challenge, editing: ChallengeEntry?, busy: Boolean, pendingPhotos: Boolean, saveRevision: Long, vm: ChallengeViewModel, onDone: () -> Unit) {
     val context = LocalContext.current
-    var date by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.date ?: minOf(detail.today, detail.deadline)) }
-    var miles by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.miles?.toString() ?: "") }
-    var stepCount by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.stepCount?.toString() ?: "") }
-    var details by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.workoutDetails ?: "") }
-    var notes by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.notes ?: "") }
-    var hours by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.durationSeconds?.let { (it / 3600).toString() } ?: "") }
-    var minutes by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.durationSeconds?.let { (it % 3600 / 60).toString() } ?: "") }
-    var seconds by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.durationSeconds?.let { (it % 60).toString() } ?: "") }
-    var photos by remember(detail.id, editing?.id, saveRevision) { mutableStateOf<List<Uri>>(emptyList()) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { photos = it }
+    var date by rememberSaveable(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.date ?: minOf(detail.today, detail.deadline)) }
+    var miles by rememberSaveable(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.miles?.toString() ?: "") }
+    var stepCount by rememberSaveable(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.stepCount?.toString() ?: "") }
+    var details by rememberSaveable(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.workoutDetails ?: "") }
+    var notes by rememberSaveable(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.notes ?: "") }
+    var hours by rememberSaveable(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.durationSeconds?.let { (it / 3600).toString() } ?: "") }
+    var minutes by rememberSaveable(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.durationSeconds?.let { (it % 3600 / 60).toString() } ?: "") }
+    var seconds by rememberSaveable(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.durationSeconds?.let { (it % 60).toString() } ?: "") }
+    var photoUris by rememberSaveable(detail.id, editing?.id, saveRevision) { mutableStateOf(arrayListOf<String>()) }
+    val photos = photoUris.map(Uri::parse)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { selected ->
+        photoUris = mergeSelectedPhotoUris(photoUris, selected.map(Uri::toString))
+    }
     val duration = durationSeconds(hours, minutes, seconds)
     val valid = validDate(date, detail.startDate, if (detail.type == WEEKLY || detail.type == STEPS) minOf(detail.today, detail.deadline) else detail.deadline) &&
         (detail.type != DISTANCE || parsedDecimal(miles, 100000.0) != null) &&
