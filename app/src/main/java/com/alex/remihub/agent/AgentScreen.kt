@@ -63,6 +63,7 @@ import com.alex.remihub.ui.ModuleIntro
 
 @Composable
 fun AgentScreen(
+    userId: String = "",
     viewModel: AgentViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -83,7 +84,7 @@ fun AgentScreen(
         BackHandler { usageCardId = null }
         Column {
             TextButton(onClick = { usageCardId = null }) { Text("‹ Cards") }
-            CodexUsageScreen(cardId = usageCardId, viewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "agent-usage-${usageCardId ?: "all"}"))
+            CodexUsageScreen(cardId = usageCardId, viewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "agent-usage-$userId-${usageCardId ?: "all"}"))
         }
     } else if (selectedCard != null) {
         BackHandler(onBack = viewModel::clearSelection)
@@ -113,7 +114,7 @@ fun AgentScreen(
                         viewModel.selectCard(cardId)
                     }
                 )
-                "usage" -> CodexUsageScreen(viewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "agent-usage-all"))
+                "usage" -> CodexUsageScreen(viewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "agent-usage-$userId-all"))
                 "statistics" -> AgentStatisticsScreen()
                 else -> AgentCardListScreen(
                     state = state,

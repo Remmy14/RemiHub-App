@@ -50,9 +50,13 @@ class ModuleAccessTest {
         assertTrue(canAccessRoute(admin, Screen.Christmas.route))
         assertTrue(canAccessRoute(admin, Screen.Humidor.route))
         assertTrue(canAccessRoute(admin, Screen.Agent.route))
+        assertTrue(canAccessRoute(admin, Screen.CodexUsage.route))
+        assertTrue(defaultRemiHubModules(includeAgent = true).any { it.route == Screen.CodexUsage.route && it.visible })
+        assertFalse(defaultRemiHubModules().any { it.route == Screen.CodexUsage.route })
         assertTrue(canAccessRoute(admin, Screen.ServiceHealth.route))
         assertFalse(canAccessRoute(member("*"), Screen.ServiceHealth.route))
         assertFalse(canAccessRoute(member("*"), Screen.Agent.route))
+        assertFalse(canAccessRoute(member("*"), Screen.CodexUsage.route))
         assertFalse(canAccessRoute(AuthenticatedUser("id", "m@example.invalid", null, "member", null), Screen.Pool.route))
         assertTrue(privateModuleGrants.map { it.key }.containsAll(listOf("drink_tracker", "christmas", "humidor")))
     }

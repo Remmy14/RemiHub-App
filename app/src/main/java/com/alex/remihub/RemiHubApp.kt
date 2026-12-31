@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -35,6 +36,11 @@ import androidx.compose.ui.unit.sp
 // Submodule imports
 import com.alex.remihub.agent.AgentAccessPolicy
 import com.alex.remihub.agent.AgentScreen
+import com.alex.remihub.agent.CodexUsageScreen
+import com.alex.remihub.agent.CodexHomeQuotaCard
+import com.alex.remihub.agent.HomeQuotaState
+import com.alex.remihub.agent.LocalPacePreference
+import com.alex.remihub.agent.ServerPacePreferenceSource
 import com.alex.remihub.health.ServiceHealthScreen
 import com.alex.remihub.adventures.AdventuresScreen
 import com.alex.remihub.drinktracker.DrinkTrackerScreen
@@ -79,6 +85,7 @@ import com.alex.remihub.auth.AuthenticatedUser
 // Settings
 import com.alex.remihub.settings.ModuleConfig
 import com.alex.remihub.settings.SettingsRepository
+import com.alex.remihub.settings.ModuleSettingsStore
 import com.alex.remihub.settings.SettingsScreen
 import com.alex.remihub.settings.PortalSettingsScreen
 import com.alex.remihub.settings.UserManagementScreen
@@ -87,6 +94,7 @@ import com.alex.remihub.settings.TileOrderScreen
 import com.alex.remihub.settings.AboutScreen
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
@@ -204,6 +212,7 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
     if (includeAgent) {
         modules += ModuleConfig(Screen.Agent.route, "Agent", R.drawable.agent_icon, 16)
         modules += ModuleConfig(Screen.ServiceHealth.route, "Service Health", R.drawable.service_health_icon, 22)
+        modules += ModuleConfig(Screen.CodexUsage.route, "Codex Usage", R.drawable.agent_icon, 24)
     }
 
     return modules
@@ -231,6 +240,13 @@ fun RemiHubApp(
         AgentAccessPolicy.isAdmin(authenticatedUser.role)
     }
     val qaCodexFixture = isQaCodexFixtureBuild(BuildConfig.DEBUG, BuildConfig.APPLICATION_ID, BuildConfig.BASE_URL)
+    val context = LocalContext.current
+    val paceSource = remember(authenticatedUser.id, isAdmin) {
+        if (isAdmin) ServerPacePreferenceSource(context, authenticatedUser.id) else null
+    }
+    val paceState by (paceSource?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(com.alex.remihub.agent.PacePreferenceState()) })
+        .collectAsState()
+    LaunchedEffect(paceSource) { paceSource?.refresh() }
     val currentUser = rememberUpdatedState(authenticatedUser)
     val currentAccessReady = rememberUpdatedState(accessReady)
     val currentAccessUnavailable = rememberUpdatedState(accessUnavailable)
@@ -305,6 +321,7 @@ fun RemiHubApp(
         }
     }
 
+    CompositionLocalProvider(LocalPacePreference provides paceState) {
     NavHost(navController = navController, startDestination = Screen.Main.route) {
         accessControlled(Screen.ModuleUnavailable.route) {
             AccessDeniedScreen { navController.navigate(Screen.Main.route) { popUpTo(Screen.Main.route) } }
@@ -313,6 +330,7 @@ fun RemiHubApp(
             MainScreen(
                 navController = navController,
                 defaultModules = currentModules.value,
+                userId = authenticatedUser.id,
                 accessUnavailable = currentAccessUnavailable.value,
                 onRetryAccess = currentRetryAccess.value,
                 onQaCodexFixture = if (qaCodexFixture) ({ navController.navigate(QA_CODEX_QUOTA_ROUTE) }) else null,
@@ -336,7 +354,11 @@ fun RemiHubApp(
             )
         }
         composable(QA_CODEX_QUOTA_ROUTE) {
-            if (qaCodexFixture) QaCodexQuotaFixtureScreen(onBack = { navController.popBackStack() })
+            if (qaCodexFixture) QaCodexQuotaFixtureScreen(
+                onBack = { navController.popBackStack() }, onSignOut = {
+                    if (financeHealthViewModel == null) onSignOut()
+                    else financeHealthViewModel.clearForSignOut(authenticatedUser.id, onSignOut)
+                })
             else AccessDeniedScreen { navController.navigate(Screen.Main.route) { popUpTo(Screen.Main.route) } }
         }
         accessControlled(Screen.RaceDay.route) { RaceDayApp() }
@@ -503,7 +525,10 @@ fun RemiHubApp(
         accessControlled(Screen.Christmas.route) {
             ChristmasScreen(authenticatedUser.id, authenticatedUser.role == "admin", sharedChristmasLink, shareVersion, onShareConsumed, onBack = { navController.popBackStack() })
         }
-        accessControlled(Screen.Agent.route) { AgentScreen() }
+        accessControlled(Screen.Agent.route) { AgentScreen(userId = currentUser.value.id) }
+        accessControlled(Screen.CodexUsage.route) {
+            CodexUsageScreen(viewModel = viewModel(key = "codex-usage-${currentUser.value.id}"))
+        }
         accessControlled(Screen.ServiceHealth.route) { ServiceHealthScreen() }
         accessControlled(Screen.Settings.route) {
             SettingsScreen(
@@ -529,7 +554,8 @@ fun RemiHubApp(
                 },
                 onUserManagementClick = {
                     if (isAdmin) navController.navigate(Screen.UserManagementSettings.route)
-                }
+                },
+                pacePreferences = paceSource
             )
         }
 
@@ -547,6 +573,7 @@ fun RemiHubApp(
         }
         accessControlled(Screen.PortalSettings.route) { PortalSettingsScreen() }
         accessControlled(Screen.UserManagementSettings.route) { UserManagementScreen() }
+    }
     }
 }
 
@@ -570,6 +597,12 @@ private fun AccessRefreshNotice(onRetry: () -> Unit) {
 fun MainScreen(
     navController: NavController,
     defaultModules: List<ModuleConfig>,
+    userId: String = "",
+    qaStore: ModuleSettingsStore? = null,
+    qaQuota: HomeQuotaState? = null,
+    qaOnRetry: () -> Unit = {},
+    qaControls: (@Composable () -> Unit)? = null,
+    qaCompactHeader: Boolean = false,
     accessUnavailable: Boolean = false,
     onRetryAccess: () -> Unit = {},
     onQaCodexFixture: (() -> Unit)? = null,
@@ -577,7 +610,7 @@ fun MainScreen(
 ) {
     val context = LocalContext.current
     val installedVersionLabel = getInstalledVersionLabel(context)
-    val settingsRepository = remember { SettingsRepository(context) }
+    val settingsRepository = qaStore ?: remember(context) { SettingsRepository(context) }
     val moduleSettings by settingsRepository
         .getModuleSettings(defaultModules)
         .collectAsState(initial = emptyList())
@@ -589,7 +622,7 @@ fun MainScreen(
             if (setting?.visible == false) {
                 null
             } else {
-                ModuleTile(module.title, module.imageRes) {
+                ModuleTile(module.route, module.title, module.imageRes) {
                     onNavigate(module.route)
                 } to (setting?.sortOrder ?: module.defaultOrder)
             }
@@ -605,6 +638,11 @@ fun MainScreen(
         if (layoutSpec.mode == HomeLayoutMode.Tablet) {
             TabletHomeScreenContent(
                 modules = modules,
+                userId = userId,
+                qaQuota = qaQuota,
+                qaOnRetry = qaOnRetry,
+                qaControls = qaControls,
+                qaCompactHeader = qaCompactHeader,
                 installedVersionLabel = installedVersionLabel,
                 layoutSpec = layoutSpec,
                 accessUnavailable = accessUnavailable,
@@ -614,6 +652,11 @@ fun MainScreen(
         } else {
             PhoneHomeScreenContent(
                 modules = modules,
+                userId = userId,
+                qaQuota = qaQuota,
+                qaOnRetry = qaOnRetry,
+                qaControls = qaControls,
+                qaCompactHeader = qaCompactHeader,
                 installedVersionLabel = installedVersionLabel,
                 layoutSpec = layoutSpec,
                 accessUnavailable = accessUnavailable,
@@ -627,6 +670,11 @@ fun MainScreen(
 @Composable
 private fun PhoneHomeScreenContent(
     modules: List<ModuleTile>,
+    userId: String,
+    qaQuota: HomeQuotaState?,
+    qaOnRetry: () -> Unit,
+    qaControls: (@Composable () -> Unit)?,
+    qaCompactHeader: Boolean,
     installedVersionLabel: String,
     layoutSpec: HomeLayoutSpec,
     accessUnavailable: Boolean,
@@ -640,10 +688,10 @@ private fun PhoneHomeScreenContent(
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.height(layoutSpec.topSpacer))
+        if (!qaCompactHeader) Spacer(modifier = Modifier.height(layoutSpec.topSpacer))
         if (accessUnavailable) AccessRefreshNotice(onRetryAccess)
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!qaCompactHeader) Row(verticalAlignment = Alignment.CenterVertically) {
             Image(
                 painter = painterResource(id = R.drawable.remihub_icon),
                 contentDescription = "RemiHub Logo",
@@ -661,25 +709,28 @@ private fun PhoneHomeScreenContent(
             )
         }
 
-        Spacer(modifier = Modifier.height(layoutSpec.versionSpacer))
+        if (!qaCompactHeader) {
+            Spacer(modifier = Modifier.height(layoutSpec.versionSpacer))
 
-        Text(
-            text = installedVersionLabel,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-        )
+            Text(
+                text = installedVersionLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+            )
 
-        Text(
-            text = "Release channel: RemiHub controlled",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-        )
+            Text(
+                text = "Release channel: RemiHub controlled",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+            )
+        }
 
         onQaCodexFixture?.let { action ->
             QaCodexHomeEntry(action)
         }
+        qaControls?.invoke()
 
-        Spacer(modifier = Modifier.height(layoutSpec.gridSpacer))
+        Spacer(modifier = Modifier.height(if (qaCompactHeader) 4.dp else layoutSpec.gridSpacer))
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(layoutSpec.columns),
@@ -688,8 +739,11 @@ private fun PhoneHomeScreenContent(
             horizontalArrangement = Arrangement.spacedBy(layoutSpec.gridSpacing),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(modules) { module ->
-                HomeModuleCard(module = module, layoutSpec = layoutSpec)
+            items(modules, key = { it.route }, span = { module ->
+                GridItemSpan(if (module.route == Screen.CodexUsage.route) 2 else 1)
+            }) { module ->
+                HomeModuleCard(module = module, layoutSpec = layoutSpec, userId = userId,
+                    qaQuota = qaQuota, qaOnRetry = qaOnRetry)
             }
         }
     }
@@ -698,6 +752,11 @@ private fun PhoneHomeScreenContent(
 @Composable
 private fun TabletHomeScreenContent(
     modules: List<ModuleTile>,
+    userId: String,
+    qaQuota: HomeQuotaState?,
+    qaOnRetry: () -> Unit,
+    qaControls: (@Composable () -> Unit)?,
+    qaCompactHeader: Boolean,
     installedVersionLabel: String,
     layoutSpec: HomeLayoutSpec,
     accessUnavailable: Boolean,
@@ -711,10 +770,10 @@ private fun TabletHomeScreenContent(
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.height(layoutSpec.topSpacer))
+        if (!qaCompactHeader) Spacer(modifier = Modifier.height(layoutSpec.topSpacer))
         if (accessUnavailable) AccessRefreshNotice(onRetryAccess)
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!qaCompactHeader) Row(verticalAlignment = Alignment.CenterVertically) {
             Image(
                 painter = painterResource(id = R.drawable.remihub_icon),
                 contentDescription = "RemiHub Logo",
@@ -732,25 +791,28 @@ private fun TabletHomeScreenContent(
             )
         }
 
-        Spacer(modifier = Modifier.height(layoutSpec.versionSpacer))
+        if (!qaCompactHeader) {
+            Spacer(modifier = Modifier.height(layoutSpec.versionSpacer))
 
-        Text(
-            text = installedVersionLabel,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-        )
+            Text(
+                text = installedVersionLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+            )
 
-        Text(
-            text = "Release channel: RemiHub controlled",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-        )
+            Text(
+                text = "Release channel: RemiHub controlled",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+            )
+        }
 
         onQaCodexFixture?.let { action ->
             QaCodexHomeEntry(action)
         }
+        qaControls?.invoke()
 
-        Spacer(modifier = Modifier.height(layoutSpec.gridSpacer))
+        Spacer(modifier = Modifier.height(if (qaCompactHeader) 4.dp else layoutSpec.gridSpacer))
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(layoutSpec.columns),
@@ -762,8 +824,11 @@ private fun TabletHomeScreenContent(
                 .widthIn(max = layoutSpec.maxGridWidth ?: Dp.Infinity)
                 .fillMaxWidth()
         ) {
-            items(modules) { module ->
-                HomeModuleCard(module = module, layoutSpec = layoutSpec)
+            items(modules, key = { it.route }, span = { module ->
+                GridItemSpan(if (module.route == Screen.CodexUsage.route) 2 else 1)
+            }) { module ->
+                HomeModuleCard(module = module, layoutSpec = layoutSpec, userId = userId,
+                    qaQuota = qaQuota, qaOnRetry = qaOnRetry)
             }
         }
     }
@@ -772,8 +837,15 @@ private fun TabletHomeScreenContent(
 @Composable
 private fun HomeModuleCard(
     module: ModuleTile,
-    layoutSpec: HomeLayoutSpec
+    layoutSpec: HomeLayoutSpec,
+    userId: String,
+    qaQuota: HomeQuotaState?,
+    qaOnRetry: () -> Unit
 ) {
+    if (module.route == Screen.CodexUsage.route) {
+        CodexHomeQuotaCard(userId, qaQuota, module.onClick, qaOnRetry)
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -820,6 +892,7 @@ private fun HomeModuleCard(
 }
 
 data class ModuleTile(
+    val route: String,
     val title: String,
     val imageRes: Int,
     val onClick: () -> Unit

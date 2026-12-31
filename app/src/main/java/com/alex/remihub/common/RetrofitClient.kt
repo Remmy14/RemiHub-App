@@ -2,6 +2,7 @@ package com.alex.remihub.common
 
 import com.alex.remihub.BuildConfig
 import com.alex.remihub.agent.AgentService
+import com.alex.remihub.agent.PacePreferenceService
 import com.alex.remihub.health.ServiceHealthService
 import com.alex.remihub.humidor.HumidorService
 import com.alex.remihub.adventures.AdventuresService
@@ -61,6 +62,7 @@ object RetrofitClient {
     val portalSettingsService: PortalSettingsService by lazy { retrofit.create(PortalSettingsService::class.java) }
     val userManagementService: UserManagementService by lazy { retrofit.create(UserManagementService::class.java) }
     val agentService: AgentService by lazy { retrofit.create(AgentService::class.java) }
+    val pacePreferenceService: PacePreferenceService by lazy { retrofit.create(PacePreferenceService::class.java) }
     val serviceHealthService: ServiceHealthService by lazy { retrofit.create(ServiceHealthService::class.java) }
     val adventuresService: AdventuresService by lazy { retrofit.create(AdventuresService::class.java) }
     val drinkTrackerService: DrinkTrackerService by lazy { retrofit.create(DrinkTrackerService::class.java) }

@@ -39,8 +39,17 @@ import java.util.Locale
 @Composable
 fun CodexUsageScreen(cardId: String? = null, viewModel: CodexUsageViewModel = viewModel()) {
     val state by viewModel.state.collectAsState()
-    var trendStage by rememberSaveable { mutableStateOf("all") }
     LaunchedEffect(cardId) { viewModel.refresh(cardId = cardId) }
+    CodexUsageContent(state, cardId, { viewModel.refresh(cardId = cardId) },
+        { days -> viewModel.refresh(days, cardId) }, { viewModel.loadMore(cardId != null) })
+}
+
+/** The same detail content accepts disconnected synthetic state in the QA build. */
+@Composable
+fun CodexUsageContent(state: CodexUsageState, cardId: String? = null,
+    onRefresh: () -> Unit = {}, onDaysChange: (Int) -> Unit = {}, onLoadMore: () -> Unit = {},
+    sampleNow: Instant? = null) {
+    var trendStage by rememberSaveable { mutableStateOf("all") }
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth(),
@@ -51,7 +60,7 @@ fun CodexUsageScreen(cardId: String? = null, viewModel: CodexUsageViewModel = vi
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(if (cardId == null) "Codex Usage" else "Card Codex Usage", style = MaterialTheme.typography.headlineSmall)
-                    OutlinedButton(onClick = { viewModel.refresh(cardId = cardId) }, enabled = !state.loading) { Text("Refresh") }
+                    OutlinedButton(onClick = onRefresh, enabled = !state.loading) { Text("Refresh") }
                 }
             }
             if (state.loading) item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
@@ -60,7 +69,10 @@ fun CodexUsageScreen(cardId: String? = null, viewModel: CodexUsageViewModel = vi
             state.error?.let { item { Notice("Usage refresh failed: $it") } }
             state.configurationError?.let { item { Notice("Configuration refresh failed: $it") } }
 
-            if (cardId == null) item { AccountQuotaPanel(state.quota, state.quotaError, state.quotaLoading) }
+            if (cardId == null) item {
+                AccountQuotaPanel(state.quota, state.quotaError, state.quotaLoading,
+                    LocalPacePreference.current, sampleNow)
+            }
 
             item {
                 UsagePanel {
@@ -69,7 +81,7 @@ fun CodexUsageScreen(cardId: String? = null, viewModel: CodexUsageViewModel = vi
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             pair.forEach { days ->
                                 FilterChip(selected = state.days == days,
-                                    onClick = { viewModel.refresh(days, cardId) },
+                                    onClick = { onDaysChange(days) },
                                     label = { Text("$days days") }, modifier = Modifier.weight(1f))
                             }
                         }
@@ -168,7 +180,7 @@ fun CodexUsageScreen(cardId: String? = null, viewModel: CodexUsageViewModel = vi
                     Text("Card ${execution.cardId} · Run ${execution.runId} · Turn ${execution.turnId}", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            if (rows.size < total) item { Button(onClick = { viewModel.loadMore(cardId != null) }, enabled = !state.loadingMore) { Text("Load more executions") } }
+            if (rows.size < total) item { Button(onClick = onLoadMore, enabled = !state.loadingMore) { Text("Load more executions") } }
             if (cardId == null) {
                 item { SectionTitle("Model configuration") }
                 val config = state.configuration?.filter { it.stage != "deployment" }

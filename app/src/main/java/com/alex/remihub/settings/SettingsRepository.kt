@@ -9,11 +9,16 @@ import kotlinx.coroutines.flow.map
 
 private val Context.moduleSettingsDataStore by preferencesDataStore("module_settings")
 
-class SettingsRepository(private val context: Context) {
+interface ModuleSettingsStore {
+    fun getModuleSettings(defaultModules: List<ModuleConfig>): Flow<List<ModuleSettings>>
+    suspend fun saveModuleSettings(settings: List<ModuleSettings>)
+}
+
+class SettingsRepository(private val context: Context) : ModuleSettingsStore {
 
     private val moduleSettingsKey = stringPreferencesKey("module_settings")
 
-    fun getModuleSettings(defaultModules: List<ModuleConfig>): Flow<List<ModuleSettings>> {
+    override fun getModuleSettings(defaultModules: List<ModuleConfig>): Flow<List<ModuleSettings>> {
         return context.moduleSettingsDataStore.data.map { preferences ->
             val saved = preferences[moduleSettingsKey]
 
@@ -31,7 +36,7 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    suspend fun saveModuleSettings(settings: List<ModuleSettings>) {
+    override suspend fun saveModuleSettings(settings: List<ModuleSettings>) {
         context.moduleSettingsDataStore.edit { preferences ->
             preferences[moduleSettingsKey] = settings.joinToString("|") {
                 "${it.route},${it.visible},${it.sortOrder}"

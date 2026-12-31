@@ -42,6 +42,15 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import com.alex.remihub.Screen
 import com.alex.remihub.agent.AgentAccessPolicy
+import com.alex.remihub.agent.PacePreferenceSettings
+import com.alex.remihub.agent.PacePreferenceSource
+
+internal data class SettingsIdentity(val name: String, val email: String?)
+
+internal fun settingsIdentity(user: AuthenticatedUser, qaDisplayLabel: String?): SettingsIdentity =
+    if (qaDisplayLabel != null) SettingsIdentity(qaDisplayLabel, null)
+    else SettingsIdentity(user.display_name?.takeIf { it.isNotBlank() } ?: user.email,
+        user.email.takeIf { !user.display_name.isNullOrBlank() })
 
 @Composable
 fun SettingsScreen(
@@ -52,8 +61,11 @@ fun SettingsScreen(
     canUsePool: Boolean = true,
     onAboutClick: () -> Unit,
     onPortalClick: () -> Unit,
-    onUserManagementClick: () -> Unit
+    onUserManagementClick: () -> Unit,
+    pacePreferences: PacePreferenceSource? = null,
+    qaDisplayLabel: String? = null
 ) {
+    val identity = settingsIdentity(authenticatedUser, qaDisplayLabel)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -80,14 +92,12 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = authenticatedUser.display_name
-                        ?.takeIf { it.isNotBlank() }
-                        ?: authenticatedUser.email,
+                    text = identity.name,
                     style = MaterialTheme.typography.bodyLarge
                 )
-                if (!authenticatedUser.display_name.isNullOrBlank()) {
+                identity.email?.let { email ->
                     Text(
-                        text = authenticatedUser.email,
+                        text = email,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -100,6 +110,11 @@ fun SettingsScreen(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+
+        if (pacePreferences != null) {
+            PacePreferenceSettings(pacePreferences)
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         // Tile Order Sub Screen Card
         Card(
@@ -198,9 +213,10 @@ private fun SettingsEntry(title: String, description: String, onClick: () -> Uni
 }
 
 @Composable
-fun TileOrderScreen(defaultModules: List<ModuleConfig>, availableModules: List<ModuleConfig>) {
+fun TileOrderScreen(defaultModules: List<ModuleConfig>, availableModules: List<ModuleConfig>,
+    qaStore: ModuleSettingsStore? = null) {
     val context = LocalContext.current
-    val repository = remember { SettingsRepository(context) }
+    val repository = qaStore ?: remember(context) { SettingsRepository(context) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val itemSpacing = 6.dp
