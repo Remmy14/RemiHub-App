@@ -165,6 +165,16 @@ internal fun homeLayoutSpecFor(availableWidth: Dp): HomeLayoutSpec {
 internal fun canUseChristmas(user: AuthenticatedUser): Boolean =
     canAccessModule(user, "christmas")
 
+internal const val QA_CODEX_QUOTA_ROUTE = "qa_codex_quota_sample"
+
+internal fun isQaCodexFixtureBuild(debug: Boolean, applicationId: String, baseUrl: String): Boolean =
+    debug && applicationId == "com.alex.remihub.qa" && baseUrl == "https://qa.remillard.xyz/"
+
+internal fun canKeepCurrentRoute(
+    user: AuthenticatedUser, route: String, accessReady: Boolean, qaCodexFixture: Boolean
+): Boolean =
+    (route == QA_CODEX_QUOTA_ROUTE && qaCodexFixture) || canAccessRoute(user, route, accessReady)
+
 fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
     val modules = mutableListOf(
         ModuleConfig(Screen.RaceDay.route, "RaceDay", R.drawable.race_day_icon, 0),
@@ -220,6 +230,7 @@ fun RemiHubApp(
     val isAdmin = remember(authenticatedUser.role) {
         AgentAccessPolicy.isAdmin(authenticatedUser.role)
     }
+    val qaCodexFixture = isQaCodexFixtureBuild(BuildConfig.DEBUG, BuildConfig.APPLICATION_ID, BuildConfig.BASE_URL)
     val currentUser = rememberUpdatedState(authenticatedUser)
     val currentAccessReady = rememberUpdatedState(accessReady)
     val currentAccessUnavailable = rememberUpdatedState(accessUnavailable)
@@ -233,9 +244,11 @@ fun RemiHubApp(
     val currentAllModules = rememberUpdatedState(allModules)
     val currentModules = rememberUpdatedState(defaultModules)
     val currentEntry by navController.currentBackStackEntryAsState()
-    LaunchedEffect(accessReady, authenticatedUser.modules, authenticatedUser.role, currentEntry?.destination?.route) {
+    LaunchedEffect(accessReady, authenticatedUser.modules, authenticatedUser.role, qaCodexFixture,
+        currentEntry?.destination?.route) {
         val route = currentEntry?.destination?.route ?: return@LaunchedEffect
-        if (!canAccessRoute(authenticatedUser, route, accessReady) && route != Screen.ModuleUnavailable.route) {
+        if (!canKeepCurrentRoute(authenticatedUser, route, accessReady, qaCodexFixture) &&
+            route != Screen.ModuleUnavailable.route) {
             navController.navigate(if (!accessReady) Screen.Main.route else Screen.ModuleUnavailable.route) {
                 popUpTo(Screen.Main.route)
                 launchSingleTop = true
@@ -302,6 +315,7 @@ fun RemiHubApp(
                 defaultModules = currentModules.value,
                 accessUnavailable = currentAccessUnavailable.value,
                 onRetryAccess = currentRetryAccess.value,
+                onQaCodexFixture = if (qaCodexFixture) ({ navController.navigate(QA_CODEX_QUOTA_ROUTE) }) else null,
                 onNavigate = { route ->
                     if (route == Screen.RaceDay.route || route == Screen.Settings.route) {
                         pendingRoute = null
@@ -320,6 +334,10 @@ fun RemiHubApp(
                     }
                 }
             )
+        }
+        composable(QA_CODEX_QUOTA_ROUTE) {
+            if (qaCodexFixture) QaCodexQuotaFixtureScreen(onBack = { navController.popBackStack() })
+            else AccessDeniedScreen { navController.navigate(Screen.Main.route) { popUpTo(Screen.Main.route) } }
         }
         accessControlled(Screen.RaceDay.route) { RaceDayApp() }
         accessControlled(Screen.Pool.route) { SwimmingPoolScreen() }
@@ -554,6 +572,7 @@ fun MainScreen(
     defaultModules: List<ModuleConfig>,
     accessUnavailable: Boolean = false,
     onRetryAccess: () -> Unit = {},
+    onQaCodexFixture: (() -> Unit)? = null,
     onNavigate: (String) -> Unit = { navController.navigate(it) }
 ) {
     val context = LocalContext.current
@@ -589,7 +608,8 @@ fun MainScreen(
                 installedVersionLabel = installedVersionLabel,
                 layoutSpec = layoutSpec,
                 accessUnavailable = accessUnavailable,
-                onRetryAccess = onRetryAccess
+                onRetryAccess = onRetryAccess,
+                onQaCodexFixture = onQaCodexFixture
             )
         } else {
             PhoneHomeScreenContent(
@@ -597,7 +617,8 @@ fun MainScreen(
                 installedVersionLabel = installedVersionLabel,
                 layoutSpec = layoutSpec,
                 accessUnavailable = accessUnavailable,
-                onRetryAccess = onRetryAccess
+                onRetryAccess = onRetryAccess,
+                onQaCodexFixture = onQaCodexFixture
             )
         }
     }
@@ -609,7 +630,8 @@ private fun PhoneHomeScreenContent(
     installedVersionLabel: String,
     layoutSpec: HomeLayoutSpec,
     accessUnavailable: Boolean,
-    onRetryAccess: () -> Unit
+    onRetryAccess: () -> Unit,
+    onQaCodexFixture: (() -> Unit)?
 ) {
     Column(
         modifier = Modifier
@@ -653,6 +675,10 @@ private fun PhoneHomeScreenContent(
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
         )
 
+        onQaCodexFixture?.let { action ->
+            QaCodexHomeEntry(action)
+        }
+
         Spacer(modifier = Modifier.height(layoutSpec.gridSpacer))
 
         LazyVerticalGrid(
@@ -675,7 +701,8 @@ private fun TabletHomeScreenContent(
     installedVersionLabel: String,
     layoutSpec: HomeLayoutSpec,
     accessUnavailable: Boolean,
-    onRetryAccess: () -> Unit
+    onRetryAccess: () -> Unit,
+    onQaCodexFixture: (() -> Unit)?
 ) {
     Column(
         modifier = Modifier
@@ -718,6 +745,10 @@ private fun TabletHomeScreenContent(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
         )
+
+        onQaCodexFixture?.let { action ->
+            QaCodexHomeEntry(action)
+        }
 
         Spacer(modifier = Modifier.height(layoutSpec.gridSpacer))
 

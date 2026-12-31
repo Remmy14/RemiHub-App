@@ -13,7 +13,8 @@ data class CodexUsageState(
     val configuration: List<CodexStageConfiguration>? = null,
     val executions: List<CodexExecution> = emptyList(), val executionTotal: Int = 0,
     val cardExecutions: List<CodexExecution> = emptyList(), val cardExecutionTotal: Int = 0,
-    val cardId: String? = null, val loading: Boolean = false, val loadingMore: Boolean = false,
+    val cardId: String? = null, val loading: Boolean = false, val quotaLoading: Boolean = false,
+    val loadingMore: Boolean = false,
     val error: String? = null, val quotaError: String? = null, val configurationError: String? = null,
     val stale: Boolean = false, val loadedDays: Int? = null,
     val periodStart: String? = null, val periodEnd: String? = null
@@ -31,7 +32,8 @@ class CodexUsageViewModel : ViewModel() {
         val end = Instant.now()
         val from = end.minus(days.toLong(), ChronoUnit.DAYS).toString()
         val to = end.toString()
-        mutable.value = mutable.value.copy(days = days, cardId = cardId, loading = true, error = null, stale = true)
+        mutable.value = mutable.value.copy(days = days, cardId = cardId, loading = true,
+            quotaLoading = true, error = null, stale = true)
         viewModelScope.launch {
             try {
                 val summary = repository.usageSummary(from, to)
@@ -50,6 +52,7 @@ class CodexUsageViewModel : ViewModel() {
         viewModelScope.launch {
             try { val quota = repository.quota(); if (version == generation) mutable.value = mutable.value.copy(quota = quota, quotaError = null) }
             catch (error: Throwable) { if (version == generation) mutable.value = mutable.value.copy(quotaError = repository.userMessage(error)) }
+            finally { if (version == generation) mutable.value = mutable.value.copy(quotaLoading = false) }
         }
         viewModelScope.launch {
             try { val config = repository.configuration(); if (version == generation) mutable.value = mutable.value.copy(configuration = config, configurationError = null) }

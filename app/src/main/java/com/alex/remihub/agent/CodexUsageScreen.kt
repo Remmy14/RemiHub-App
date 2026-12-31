@@ -27,8 +27,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -60,42 +58,9 @@ fun CodexUsageScreen(cardId: String? = null, viewModel: CodexUsageViewModel = vi
             if (state.summary != null && (state.stale || state.loadedDays != null && state.loadedDays != state.days))
                 item { Notice("Showing previously loaded usage. Refresh may be incomplete.") }
             state.error?.let { item { Notice("Usage refresh failed: $it") } }
-            state.quotaError?.let { item { Notice("Quota refresh failed: $it") } }
             state.configurationError?.let { item { Notice("Configuration refresh failed: $it") } }
 
-            if (cardId == null) {
-                item { SectionTitle("Account quota") }
-                val quota = state.quota
-                if (quota == null) item { UsagePanel { Text(if (state.loading) "Loading quota…" else "Quota information unavailable") } }
-                else {
-                    item {
-                        UsagePanel {
-                            val historical = quota.status in setOf("stale", "collection_failed") ||
-                                (quota.collectedAt?.let { runCatching { java.time.Duration.between(Instant.parse(it), Instant.now()).toMinutes() > 15 }.getOrDefault(true) } ?: true)
-                            Text(if (historical) "Historical quota data" else "Quota status: ${quota.status.replace('_', ' ')}",
-                                style = MaterialTheme.typography.titleMedium)
-                            quota.accountId?.takeIf { it.isNotBlank() }?.let { Text("Account: $it") }
-                            Text("Last successful collection: ${CodexUsagePresentation.localTime(quota.collectedAt)} · ${CodexUsagePresentation.freshness(quota.collectedAt)}",
-                                style = MaterialTheme.typography.bodySmall)
-                            quota.lastAttemptAt?.let { Text("Last attempt: ${CodexUsagePresentation.localTime(it)}", style = MaterialTheme.typography.bodySmall) }
-                            quota.availableResetCredits?.let { Text("Available reset credits: ${CodexUsagePresentation.number(it)}") }
-                            quota.ordinaryUsageAllowed?.let { Text("Ordinary usage: ${if (it) "Allowed" else "Not allowed"}") }
-                            quota.errorCode?.let { Text("Collector error: $it", color = MaterialTheme.colorScheme.error) }
-                        }
-                    }
-                    if (quota.buckets.isEmpty()) item { UsagePanel { Text("No quota windows reported") } }
-                    items(quota.buckets) { bucket ->
-                        UsagePanel {
-                            Text(bucket.limitName ?: bucket.limitId ?: "Codex limit", style = MaterialTheme.typography.titleMedium)
-                            Text("Plan: ${bucket.planType ?: "Unavailable"}" +
-                                (bucket.modelSlug?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
-                            if (bucket.windows.isEmpty()) Text("No windows reported")
-                            bucket.windows.forEach { window -> QuotaWindowPanel(window) }
-                            CodexUsagePresentation.credits(bucket.credits)?.let { Text("Additional usage: $it") }
-                        }
-                    }
-                }
-            }
+            if (cardId == null) item { AccountQuotaPanel(state.quota, state.quotaError, state.quotaLoading) }
 
             item {
                 UsagePanel {
@@ -219,20 +184,6 @@ fun CodexUsageScreen(cardId: String? = null, viewModel: CodexUsageViewModel = vi
                 }
             }
         }
-    }
-}
-
-@Composable private fun QuotaWindowPanel(window: CodexQuotaWindow) {
-    val remaining = CodexUsageMath.remaining(window.usedPercent, window.status)
-    val name = CodexUsagePresentation.windowName(window)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(name, style = MaterialTheme.typography.titleSmall)
-        Text(remaining?.let { "$it% remaining" } ?: "Allowance unavailable", style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold)
-        if (remaining != null) LinearProgressIndicator(progress = remaining / 100f, modifier = Modifier.fillMaxWidth()
-            .semantics { contentDescription = "$name quota: $remaining percent remaining" })
-        Text("Resets: ${CodexUsagePresentation.localTime(window.resetAt)} · ${CodexUsagePresentation.countdown(window.resetAt)}",
-            style = MaterialTheme.typography.bodySmall)
     }
 }
 
