@@ -85,7 +85,7 @@ data class ChallengeEntry(
 data class Weighin(
     val id: String, @SerializedName("checkin_date") val date: String,
     @SerializedName("weight_lb") val weight: Double,
-    val photos: List<ChallengePhoto> = emptyList()
+    val photos: List<ChallengePhoto>? = emptyList()
 )
 
 data class WeightConsent(
@@ -106,5 +106,5 @@ data class WeightRanking(
     @SerializedName("percentage_lost") val percentageLost: Double,
     @SerializedName("current_weight_lb") val currentWeight: Double?,
     @SerializedName("absolute_change_lb") val absoluteChange: Double?,
-    val photos: List<ChallengePhoto> = emptyList()
+    val photos: List<ChallengePhoto>? = emptyList()
 )

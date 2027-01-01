@@ -181,7 +181,7 @@ internal fun visibleChallengeUsers(users: List<EnrolledUser>, originalIds: Set<S
 }
 
 @Composable
-fun ChallengeScreen(user: AuthenticatedUser, vm: ChallengeViewModel = viewModel()) {
+fun ChallengeScreen(user: AuthenticatedUser, vm: ChallengeViewModel = viewModel(), qaInitialWeight: String? = null) {
     val state by vm.ui.collectAsState()
     var adminForm by remember { mutableStateOf(false) }
     LaunchedEffect(user.id) { vm.setUser(user.id); vm.refreshList(user.role == "admin") }
@@ -235,7 +235,7 @@ fun ChallengeScreen(user: AuthenticatedUser, vm: ChallengeViewModel = viewModel(
         }
         state.detail?.let { detail ->
             when (challengePresentation(detail.type)) {
-                WEIGHT -> WeightPanel(detail, state.history, user.id, state.busy, state.pendingPhotos != null, state.savedRecordRevision, vm)
+                WEIGHT -> WeightPanel(detail, state.history, user.id, state.busy, state.pendingPhotos != null, state.savedRecordRevision, vm, qaInitialWeight)
                 DISTANCE, WEEKLY, STEPS -> ActivityPanel(detail, state.entries, user.id, state.busy, state.pendingPhotos != null, state.savedRecordRevision, vm)
                 else -> Text("This challenge type is not supported by this version of the app.")
             }
@@ -561,7 +561,7 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
     }
 }
 
-@Composable private fun WeightPanel(detail: Challenge, history: WeightHistory?, userId: String, busy: Boolean, pendingPhotos: Boolean, saveRevision: Long, vm: ChallengeViewModel) {
+@Composable private fun WeightPanel(detail: Challenge, history: WeightHistory?, userId: String, busy: Boolean, pendingPhotos: Boolean, saveRevision: Long, vm: ChallengeViewModel, qaInitialWeight: String?) {
     Text("Check-ins are optional. Weights and history are private until you choose to share.")
     Text("Weekly check-in day: ${listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday").getOrElse(detail.checkinDay ?: 0) { "Monday" }}")
     detail.weightGoal?.let { Text("Optional goal: $it%") }
@@ -587,7 +587,7 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
         LaunchedEffect(detail.id, saveRevision) { if (saveRevision > 0) editing = null }
         val context = LocalContext.current
         var date by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.date ?: minOf(detail.today, detail.deadline).coerceAtLeast(detail.startDate)) }
-        var weight by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.weight?.toString() ?: "") }
+        var weight by remember(detail.id, editing?.id, saveRevision) { mutableStateOf(editing?.weight?.toString() ?: qaInitialWeight.orEmpty()) }
         var photos by remember(detail.id, editing?.id, saveRevision) { mutableStateOf<List<Uri>>(emptyList()) }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { photos = it }
         OutlinedTextField(date, { date = it }, label = { Text("Check-in date (YYYY-MM-DD)") })
@@ -601,11 +601,11 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
             var confirm by remember(row.id) { mutableStateOf(false) }
             OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
                 Text("${row.date}: ${number(row.weight)} lb")
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { row.photos.forEach { ChallengePhotoView(it) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { row.photos.orEmpty().forEach { ChallengePhotoView(it) } }
                 TextButton(onClick = { editing = row }) { Text("Correct") }
                 if (confirm) TextButton(onClick = { vm.mutate { repo, id -> repo.deleteWeighin(id, row.id) }; confirm = false }, enabled = !busy) { Text("Confirm delete check-in and photos") }
                 else TextButton(onClick = { confirm = true }) { Text("Delete check-in") }
-                row.photos.forEach { photo ->
+                row.photos.orEmpty().forEach { photo ->
                     Row { Checkbox(photo.sharePhoto, onCheckedChange = { pendingSharing = PendingWeightSharing.Photo(row.id, photo.id, it) }, enabled = !busy && history.consent.sharePercentage); Text("Share photo") }
                     var removePhoto by remember(photo.id) { mutableStateOf(false) }
                     TextButton(onClick = { if (removePhoto) { vm.mutate { repo, id -> repo.deleteWeighinPhoto(id, row.id, photo.id) }; removePhoto = false } else removePhoto = true }, enabled = !busy) { Text(if (removePhoto) "Confirm remove photo" else "Remove photo") }
@@ -643,6 +643,6 @@ private fun challengeIcon(item: Challenge) = when (item.type) {
     detail.rankings.forEach { row -> Column {
         Text("${row.displayName} · ${row.percentageLost}%")
         row.currentWeight?.let { Text("$it lb current weight") }; row.absoluteChange?.let { Text("$it lb change") }
-        Row { row.photos.forEach { ChallengePhotoView(it) } }
+        Row { row.photos.orEmpty().forEach { ChallengePhotoView(it) } }
     } }
 }

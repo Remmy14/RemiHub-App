@@ -13,6 +13,7 @@ class QaCodexFixtureOrderTest {
         val synthetic = qaCodexDefaultModules()
         assertEquals(Screen.Agent.route, synthetic.first().route)
         assertEquals(Screen.ServiceHealth.route, synthetic[1].route)
+        assertTrue(synthetic.any { it.route == Screen.Challenges.route })
         assertEquals(Screen.Settings.route, synthetic.last().route)
         assertTrue(synthetic.first().defaultOrder < synthetic.last().defaultOrder)
         val production = defaultRemiHubModules(includeAgent = true)

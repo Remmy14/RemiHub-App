@@ -40,9 +40,10 @@ internal suspend fun <T> failedUploads(
 }
 
 class ChallengeViewModel(
-    private val repo: ChallengeRepository = ChallengeRepository()
+    private val repo: ChallengeRepository = ChallengeRepository(),
+    initialState: ChallengeUiState = ChallengeUiState()
 ) : ViewModel() {
-    private val state = MutableStateFlow(ChallengeUiState())
+    private val state = MutableStateFlow(initialState)
     val ui = state.asStateFlow()
 
     fun refreshList(admin: Boolean = false) = viewModelScope.launch {

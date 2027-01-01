@@ -40,6 +40,9 @@ import com.alex.remihub.agent.LocalPacePreference
 import com.alex.remihub.agent.PacePreferenceSource
 import com.alex.remihub.agent.PacePreferenceState
 import com.alex.remihub.auth.AuthenticatedUser
+import com.alex.remihub.challenges.ChallengeRepository
+import com.alex.remihub.challenges.ChallengeScreen
+import com.alex.remihub.challenges.ChallengeViewModel
 import com.alex.remihub.settings.ModuleConfig
 import com.alex.remihub.settings.ModuleSettings
 import com.alex.remihub.settings.ModuleSettingsStore
@@ -57,16 +60,18 @@ private const val QA_DETAIL = "qa_detail"
 private const val QA_SERVICE = "qa_service"
 private const val QA_SETTINGS = "qa_settings"
 private const val QA_TILES = "qa_tiles"
+private const val QA_CHALLENGE = "qa_fitness_challenges"
 
 internal fun qaCodexDefaultModules() = listOf(
     ModuleConfig(Screen.Agent.route, "Agent", R.drawable.agent_icon, 0),
     ModuleConfig(Screen.ServiceHealth.route, "Service Health", R.drawable.service_health_icon, 1),
-    ModuleConfig(Screen.Settings.route, "Settings", R.drawable.settings_icon, 2)
+    ModuleConfig(Screen.Challenges.route, "Fitness Challenges", R.drawable.challenges_icon, 2),
+    ModuleConfig(Screen.Settings.route, "Settings", R.drawable.settings_icon, 3)
 )
 
 @Composable
 internal fun QaCodexHomeEntry(onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text("Synthetic Codex quota · QA") }
+    TextButton(onClick = onClick) { Text("Synthetic QA · Fitness Challenges and Codex") }
 }
 
 private class QaPaceSource : PacePreferenceSource {
@@ -116,8 +121,30 @@ internal fun QaCodexQuotaFixtureScreen(onBack: () -> Unit, onSignOut: () -> Unit
                     onNavigate = { route -> nav.navigate(when (route) {
                         Screen.Settings.route -> QA_SETTINGS
                         Screen.ServiceHealth.route -> QA_SERVICE
+                        Screen.Challenges.route -> QA_CHALLENGE
                         else -> QA_DETAIL
                     }) })
+            }
+            composable(QA_CHALLENGE) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val fixture = remember { QaChallengeFixture(context, startStoredWhenFresh = true) }
+                var revision by remember { mutableStateOf(0) }
+                androidx.compose.runtime.key(revision) {
+                    val vm = remember { ChallengeViewModel(ChallengeRepository(fixture.service())) }
+                    val challengeState by vm.ui.collectAsState()
+                    Column {
+                        QaChallengeControls(
+                            state = challengeState,
+                            onBack = { nav.popBackStack() },
+                            onEmpty = { fixture.resetToEmpty(); revision++ },
+                            onStored = { fixture.resetToStored(); revision++ },
+                            onRestart = { revision++ }
+                        )
+                        Box(Modifier.weight(1f)) {
+                            ChallengeScreen(qaUser, vm, qaInitialWeight = "200.00")
+                        }
+                    }
+                }
             }
             composable(QA_DETAIL) {
                 var section by remember { mutableStateOf("cards") }
