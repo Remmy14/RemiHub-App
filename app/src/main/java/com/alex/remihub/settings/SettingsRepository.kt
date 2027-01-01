@@ -31,7 +31,7 @@ class SettingsRepository(private val context: Context) : ModuleSettingsStore {
                     )
                 }
             } else {
-                parseSettings(saved, defaultModules)
+                parseModuleSettings(saved, defaultModules)
             }
         }
     }
@@ -56,29 +56,17 @@ class SettingsRepository(private val context: Context) : ModuleSettingsStore {
         )
     }
 
-    private fun parseSettings(
-        saved: String,
-        defaultModules: List<ModuleConfig>
-    ): List<ModuleSettings> {
-        val savedByRoute = saved.split("|")
-            .mapNotNull { item ->
-                val parts = item.split(",")
-                if (parts.size != 3) return@mapNotNull null
+}
 
-                ModuleSettings(
-                    route = parts[0],
-                    visible = parts[1].toBoolean(),
-                    sortOrder = parts[2].toIntOrNull() ?: 999
-                )
-            }
-            .associateBy { it.route }
-
-        return defaultModules.map { module ->
-            savedByRoute[module.route] ?: ModuleSettings(
-                route = module.route,
-                visible = module.visible,
-                sortOrder = module.defaultOrder
-            )
-        }
+/** Discards retired routes while preserving each installed tile's saved visibility and position. */
+internal fun parseModuleSettings(saved: String, defaultModules: List<ModuleConfig>): List<ModuleSettings> {
+    val savedByRoute = saved.split("|")
+        .mapNotNull { item ->
+            val parts = item.split(",")
+            if (parts.size != 3) return@mapNotNull null
+            ModuleSettings(parts[0], parts[1].toBoolean(), parts[2].toIntOrNull() ?: 999)
+        }.associateBy { it.route }
+    return defaultModules.map { module ->
+        savedByRoute[module.route] ?: ModuleSettings(module.route, module.visible, module.defaultOrder)
     }
 }

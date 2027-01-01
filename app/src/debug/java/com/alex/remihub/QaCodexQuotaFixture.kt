@@ -35,7 +35,7 @@ import com.alex.remihub.agent.CodexTokenAccounting
 import com.alex.remihub.agent.CodexTokenAggregate
 import com.alex.remihub.agent.CodexExecution
 import com.alex.remihub.agent.CodexStageConfiguration
-import com.alex.remihub.agent.HomeQuotaState
+import com.alex.remihub.agent.AgentSectionTabs
 import com.alex.remihub.agent.LocalPacePreference
 import com.alex.remihub.agent.PacePreferenceSource
 import com.alex.remihub.agent.PacePreferenceState
@@ -54,12 +54,14 @@ import kotlinx.coroutines.flow.map
 private val scenarios = listOf("Populated", "Over", "On", "Stale", "Unavailable", "Failed", "Empty", "Expired", "Loading", "Recovery")
 private const val QA_HOME = "qa_home"
 private const val QA_DETAIL = "qa_detail"
+private const val QA_SERVICE = "qa_service"
 private const val QA_SETTINGS = "qa_settings"
 private const val QA_TILES = "qa_tiles"
 
 internal fun qaCodexDefaultModules() = listOf(
-    ModuleConfig(Screen.CodexUsage.route, "Codex Usage", R.drawable.agent_icon, 0),
-    ModuleConfig(Screen.Settings.route, "Settings", R.drawable.settings_icon, 1)
+    ModuleConfig(Screen.Agent.route, "Agent", R.drawable.agent_icon, 0),
+    ModuleConfig(Screen.ServiceHealth.route, "Service Health", R.drawable.service_health_icon, 1),
+    ModuleConfig(Screen.Settings.route, "Settings", R.drawable.settings_icon, 2)
 )
 
 @Composable
@@ -104,26 +106,41 @@ internal fun QaCodexQuotaFixtureScreen(onBack: () -> Unit, onSignOut: () -> Unit
     CompositionLocalProvider(LocalPacePreference provides paceState) {
         NavHost(navController = nav, startDestination = QA_HOME) {
             composable(QA_HOME) {
-                val quotaState = syntheticHomeState(scenario, sampleTime)
                 MainScreen(navController = nav, defaultModules = modules, userId = qaUser.id,
-                    qaStore = tiles, qaQuota = quotaState, qaCompactHeader = true,
-                    qaOnRetry = { scenario = "Recovery"; sampleTime = Instant.now() },
+                    qaStore = tiles, qaCompactHeader = true,
                     qaControls = {
                         QaStateControls(scenario, onLeave = onBack) { selected ->
                             scenario = selected; sampleTime = Instant.now()
                         }
                     },
-                    onNavigate = { route -> nav.navigate(if (route == Screen.Settings.route) QA_SETTINGS else QA_DETAIL) })
+                    onNavigate = { route -> nav.navigate(when (route) {
+                        Screen.Settings.route -> QA_SETTINGS
+                        Screen.ServiceHealth.route -> QA_SERVICE
+                        else -> QA_DETAIL
+                    }) })
             }
             composable(QA_DETAIL) {
+                var section by remember { mutableStateOf("cards") }
                 Column {
                     TextButton(onClick = { nav.popBackStack() }) { Text("‹ Synthetic home") }
-                    QaStateControls(scenario) { selected -> scenario = selected; sampleTime = Instant.now() }
-                    Box(modifier = Modifier.weight(1f)) {
-                        CodexUsageContent(syntheticDetailState(scenario, sampleTime, days),
-                            onRefresh = { scenario = "Recovery"; sampleTime = Instant.now() },
-                            onDaysChange = { days = it }, sampleNow = sampleTime)
+                    AgentSectionTabs(section) { section = it }
+                    if (section == "usage") {
+                        QaStateControls(scenario) { selected -> scenario = selected; sampleTime = Instant.now() }
+                        Box(modifier = Modifier.weight(1f)) {
+                            CodexUsageContent(syntheticDetailState(scenario, sampleTime, days),
+                                onRefresh = { scenario = "Recovery"; sampleTime = Instant.now() },
+                                onDaysChange = { days = it }, sampleNow = sampleTime)
+                        }
+                    } else {
+                        Text("Synthetic Agent ${section.replaceFirstChar { it.uppercase() }} · select Codex Usage",
+                            modifier = Modifier.padding(16.dp))
                     }
+                }
+            }
+            composable(QA_SERVICE) {
+                Column {
+                    TextButton(onClick = { nav.popBackStack() }) { Text("‹ Synthetic home") }
+                    Text("Service Health · synthetic launcher check", modifier = Modifier.padding(16.dp))
                 }
             }
             composable(QA_SETTINGS) {
@@ -137,14 +154,8 @@ internal fun QaCodexQuotaFixtureScreen(onBack: () -> Unit, onSignOut: () -> Unit
     }
 }
 
-private fun syntheticHomeState(scenario: String, now: Instant) = HomeQuotaState(
-    quota = syntheticQuota(scenario, now),
-    error = if (scenario == "Failed") "Synthetic collector failure" else null,
-    loading = scenario == "Loading", sampleNow = now
-)
-
 private fun syntheticDetailState(scenario: String, now: Instant, days: Int = 30): CodexUsageState {
-    val quota = syntheticHomeState(scenario, now)
+    val quota = syntheticQuota(scenario, now)
     val empty = scenario == "Empty" || scenario == "Loading"
     val rows = if (empty) emptyList() else (1..3).map { index ->
         CodexExecution(runId = "synthetic-run-$index", attemptCount = 1,
@@ -171,8 +182,9 @@ private fun syntheticDetailState(scenario: String, now: Instant, days: Int = 30)
             "qa-model", "medium", now.toString(), now.toString()),
         CodexStageConfiguration("implementation", "available", "qa-model", "medium", null, null,
             "qa-model", "medium", now.toString(), now.toString()))
-    return CodexUsageState(days = days, quota = quota.quota, quotaError = quota.error,
-        quotaLoading = quota.loading, loading = scenario == "Loading", summary = summary,
+    return CodexUsageState(days = days, quota = quota,
+        quotaError = if (scenario == "Failed") "Synthetic collector failure" else null,
+        quotaLoading = scenario == "Loading", loading = scenario == "Loading", summary = summary,
         executions = rows, executionTotal = rows.size, configuration = configuration,
         loadedDays = if (empty) null else days,
         periodStart = summary?.periodStart, periodEnd = summary?.periodEnd)
@@ -196,7 +208,7 @@ private fun QaStateControls(scenario: String, onLeave: (() -> Unit)? = null,
     }
 }
 
-private fun syntheticQuota(scenario: String, now: Instant): CodexQuota? {
+internal fun syntheticQuota(scenario: String, now: Instant): CodexQuota? {
     if (scenario == "Loading") return null
     val stale = scenario == "Stale"
     val failed = scenario == "Failed"
@@ -205,13 +217,13 @@ private fun syntheticQuota(scenario: String, now: Instant): CodexQuota? {
     val used = when (scenario) { "Over" -> 30; "On" -> 25; else -> 13 }
     val credits = JsonObject().apply { addProperty("balance", "3") }
     val buckets = if (scenario == "Empty") emptyList() else listOf(
-        CodexQuotaBucket("synthetic-codex", "Synthetic Codex allowance with a deliberately long repeated title",
+        CodexQuotaBucket("synthetic-codex", "QA allowance",
             null, "QA example", listOf(
-                CodexQuotaWindow("five_hour", 18, 82, 300,
-                    now.plusSeconds(if (expired) -60L else 255L * 60).toString(), "available"),
                 CodexQuotaWindow("weekly", used, 100 - used, 10_080,
                     now.plusSeconds(if (expired) -60L else 6L * 24 * 3600).toString(),
                     if (unavailable) "unavailable" else "available"),
+                CodexQuotaWindow("five_hour", 18, 82, 300,
+                    now.plusSeconds(if (expired) -60L else 255L * 60).toString(), "available"),
                 CodexQuotaWindow("unavailable", null, null, null, null, "unavailable")
             ), credits),
         CodexQuotaBucket("synthetic-second", "Synthetic second allowance with a deliberately long repeated title",
@@ -233,17 +245,29 @@ private fun syntheticQuota(scenario: String, now: Instant): CodexQuota? {
 @Preview(name = "Synthetic quota · tablet", widthDp = 800, heightDp = 1000)
 @Composable
 fun QaCodexQuotaTabletPreview() {
-    val now = remember { Instant.parse("2026-12-30T12:00:00Z") }
     val nav = rememberNavController()
     val tiles = remember { QaTileStore() }
     val modules = remember { qaCodexDefaultModules() }
     MaterialTheme {
         CompositionLocalProvider(LocalPacePreference provides PacePreferenceState(confirmed = true)) {
             MainScreen(navController = nav, defaultModules = modules, userId = "synthetic-preview",
-                qaStore = tiles, qaQuota = syntheticHomeState("Populated", now), qaCompactHeader = true,
+                qaStore = tiles, qaCompactHeader = true,
                 qaControls = { Text("Synthetic QA · Populated", modifier = Modifier.padding(16.dp)) },
                 onNavigate = {})
         }
+    }
+}
+
+@Preview(name = "Synthetic launcher · phone", widthDp = 393, heightDp = 852)
+@Composable
+fun QaCodexQuotaPhonePreview() {
+    val nav = rememberNavController()
+    val tiles = remember { QaTileStore() }
+    MaterialTheme {
+        MainScreen(navController = nav, defaultModules = qaCodexDefaultModules(),
+            userId = "synthetic-preview", qaStore = tiles, qaCompactHeader = true,
+            qaControls = { Text("Synthetic QA · Populated", modifier = Modifier.padding(16.dp)) },
+            onNavigate = {})
     }
 }
 
@@ -251,15 +275,9 @@ fun QaCodexQuotaTabletPreview() {
 @Composable
 fun QaCodexStaleTabletPreview() {
     val now = remember { Instant.parse("2026-12-30T12:00:00Z") }
-    val nav = rememberNavController()
-    val tiles = remember { QaTileStore() }
     MaterialTheme {
         CompositionLocalProvider(LocalPacePreference provides PacePreferenceState(confirmed = true)) {
-            MainScreen(navController = nav, defaultModules = qaCodexDefaultModules(),
-                userId = "synthetic-preview", qaStore = tiles,
-                qaQuota = syntheticHomeState("Stale", now), qaCompactHeader = true,
-                qaControls = { Text("Synthetic QA · Stale", modifier = Modifier.padding(16.dp)) },
-                onNavigate = {})
+            CodexUsageContent(syntheticDetailState("Stale", now), sampleNow = now)
         }
     }
 }
@@ -267,6 +285,17 @@ fun QaCodexStaleTabletPreview() {
 @Preview(name = "Synthetic detail · tablet", widthDp = 800, heightDp = 1000)
 @Composable
 fun QaCodexDetailTabletPreview() {
+    val now = remember { Instant.parse("2026-12-30T12:00:00Z") }
+    MaterialTheme {
+        CompositionLocalProvider(LocalPacePreference provides PacePreferenceState(confirmed = true)) {
+            CodexUsageContent(syntheticDetailState("Populated", now), sampleNow = now)
+        }
+    }
+}
+
+@Preview(name = "Synthetic detail · phone", widthDp = 393, heightDp = 852)
+@Composable
+fun QaCodexDetailPhonePreview() {
     val now = remember { Instant.parse("2026-12-30T12:00:00Z") }
     MaterialTheme {
         CompositionLocalProvider(LocalPacePreference provides PacePreferenceState(confirmed = true)) {

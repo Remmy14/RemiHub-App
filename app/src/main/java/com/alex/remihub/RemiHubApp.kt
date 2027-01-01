@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -36,9 +35,6 @@ import androidx.compose.ui.unit.sp
 // Submodule imports
 import com.alex.remihub.agent.AgentAccessPolicy
 import com.alex.remihub.agent.AgentScreen
-import com.alex.remihub.agent.CodexUsageScreen
-import com.alex.remihub.agent.CodexHomeQuotaCard
-import com.alex.remihub.agent.HomeQuotaState
 import com.alex.remihub.agent.LocalPacePreference
 import com.alex.remihub.agent.ServerPacePreferenceSource
 import com.alex.remihub.health.ServiceHealthScreen
@@ -212,7 +208,6 @@ fun defaultRemiHubModules(includeAgent: Boolean = false): List<ModuleConfig> {
     if (includeAgent) {
         modules += ModuleConfig(Screen.Agent.route, "Agent", R.drawable.agent_icon, 16)
         modules += ModuleConfig(Screen.ServiceHealth.route, "Service Health", R.drawable.service_health_icon, 22)
-        modules += ModuleConfig(Screen.CodexUsage.route, "Codex Usage", R.drawable.agent_icon, 24)
     }
 
     return modules
@@ -526,9 +521,6 @@ fun RemiHubApp(
             ChristmasScreen(authenticatedUser.id, authenticatedUser.role == "admin", sharedChristmasLink, shareVersion, onShareConsumed, onBack = { navController.popBackStack() })
         }
         accessControlled(Screen.Agent.route) { AgentScreen(userId = currentUser.value.id) }
-        accessControlled(Screen.CodexUsage.route) {
-            CodexUsageScreen(viewModel = viewModel(key = "codex-usage-${currentUser.value.id}"))
-        }
         accessControlled(Screen.ServiceHealth.route) { ServiceHealthScreen() }
         accessControlled(Screen.Settings.route) {
             SettingsScreen(
@@ -599,8 +591,6 @@ fun MainScreen(
     defaultModules: List<ModuleConfig>,
     userId: String = "",
     qaStore: ModuleSettingsStore? = null,
-    qaQuota: HomeQuotaState? = null,
-    qaOnRetry: () -> Unit = {},
     qaControls: (@Composable () -> Unit)? = null,
     qaCompactHeader: Boolean = false,
     accessUnavailable: Boolean = false,
@@ -638,9 +628,6 @@ fun MainScreen(
         if (layoutSpec.mode == HomeLayoutMode.Tablet) {
             TabletHomeScreenContent(
                 modules = modules,
-                userId = userId,
-                qaQuota = qaQuota,
-                qaOnRetry = qaOnRetry,
                 qaControls = qaControls,
                 qaCompactHeader = qaCompactHeader,
                 installedVersionLabel = installedVersionLabel,
@@ -652,9 +639,6 @@ fun MainScreen(
         } else {
             PhoneHomeScreenContent(
                 modules = modules,
-                userId = userId,
-                qaQuota = qaQuota,
-                qaOnRetry = qaOnRetry,
                 qaControls = qaControls,
                 qaCompactHeader = qaCompactHeader,
                 installedVersionLabel = installedVersionLabel,
@@ -670,9 +654,6 @@ fun MainScreen(
 @Composable
 private fun PhoneHomeScreenContent(
     modules: List<ModuleTile>,
-    userId: String,
-    qaQuota: HomeQuotaState?,
-    qaOnRetry: () -> Unit,
     qaControls: (@Composable () -> Unit)?,
     qaCompactHeader: Boolean,
     installedVersionLabel: String,
@@ -739,11 +720,8 @@ private fun PhoneHomeScreenContent(
             horizontalArrangement = Arrangement.spacedBy(layoutSpec.gridSpacing),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(modules, key = { it.route }, span = { module ->
-                GridItemSpan(if (module.route == Screen.CodexUsage.route) 2 else 1)
-            }) { module ->
-                HomeModuleCard(module = module, layoutSpec = layoutSpec, userId = userId,
-                    qaQuota = qaQuota, qaOnRetry = qaOnRetry)
+            items(modules, key = { it.route }) { module ->
+                HomeModuleCard(module = module, layoutSpec = layoutSpec)
             }
         }
     }
@@ -752,9 +730,6 @@ private fun PhoneHomeScreenContent(
 @Composable
 private fun TabletHomeScreenContent(
     modules: List<ModuleTile>,
-    userId: String,
-    qaQuota: HomeQuotaState?,
-    qaOnRetry: () -> Unit,
     qaControls: (@Composable () -> Unit)?,
     qaCompactHeader: Boolean,
     installedVersionLabel: String,
@@ -824,11 +799,8 @@ private fun TabletHomeScreenContent(
                 .widthIn(max = layoutSpec.maxGridWidth ?: Dp.Infinity)
                 .fillMaxWidth()
         ) {
-            items(modules, key = { it.route }, span = { module ->
-                GridItemSpan(if (module.route == Screen.CodexUsage.route) 2 else 1)
-            }) { module ->
-                HomeModuleCard(module = module, layoutSpec = layoutSpec, userId = userId,
-                    qaQuota = qaQuota, qaOnRetry = qaOnRetry)
+            items(modules, key = { it.route }) { module ->
+                HomeModuleCard(module = module, layoutSpec = layoutSpec)
             }
         }
     }
@@ -837,15 +809,8 @@ private fun TabletHomeScreenContent(
 @Composable
 private fun HomeModuleCard(
     module: ModuleTile,
-    layoutSpec: HomeLayoutSpec,
-    userId: String,
-    qaQuota: HomeQuotaState?,
-    qaOnRetry: () -> Unit
+    layoutSpec: HomeLayoutSpec
 ) {
-    if (module.route == Screen.CodexUsage.route) {
-        CodexHomeQuotaCard(userId, qaQuota, module.onClick, qaOnRetry)
-        return
-    }
     Column(
         modifier = Modifier
             .fillMaxWidth()

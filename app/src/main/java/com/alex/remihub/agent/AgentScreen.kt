@@ -100,11 +100,7 @@ fun AgentScreen(
         )
     } else {
         Column(modifier = Modifier.fillMaxSize()) {
-            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("cards" to "Cards", "backlog" to "Backlog", "usage" to "Codex Usage", "statistics" to "Statistics").forEach { (id, label) ->
-                    FilterChip(selected = section == id, onClick = { changeSection(id) }, label = { Text(label) })
-                }
-            }
+            AgentSectionTabs(section, ::changeSection)
             when (section) {
                 "backlog" -> AgentBacklogScreen(
                     viewModel = backlogViewModel,
@@ -140,6 +136,17 @@ fun AgentScreen(
             }) { Text("Discard") } },
             dismissButton = { TextButton(onClick = { pendingSection = null }) { Text("Keep editing") } }
         )
+    }
+}
+
+/** Shared Agent navigation used by the operator screen and isolated QA route. */
+@Composable
+fun AgentSectionTabs(section: String, onSelect: (String) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("cards" to "Cards", "backlog" to "Backlog", "usage" to "Codex Usage", "statistics" to "Statistics").forEach { (id, label) ->
+            FilterChip(selected = section == id, onClick = { onSelect(id) }, label = { Text(label) })
+        }
     }
 }
 

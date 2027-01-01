@@ -27,7 +27,7 @@ class QaCodexQuotaGuardTest {
             isQaCodexFixtureBuild(true, "com.alex.remihub.qa", "https://hub.remillard.xyz/")
         )) assertFalse(canKeepCurrentRoute(guest, QA_CODEX_QUOTA_ROUTE, true, gate))
         assertFalse(canKeepCurrentRoute(guest, Screen.Agent.route, true, qaGate))
-        assertFalse(canKeepCurrentRoute(guest, Screen.CodexUsage.route, true, qaGate))
+        assertFalse(canKeepCurrentRoute(guest, "codex_usage", true, qaGate))
         val admin = guest.copy(role = "admin")
         assertTrue(canKeepCurrentRoute(admin, Screen.Agent.route, true, qaGate))
     }
